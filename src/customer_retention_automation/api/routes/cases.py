@@ -1,17 +1,16 @@
 """API endpoints for round-specific retention cases."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 
 from customer_retention_automation.api.config import (
+    approval_ttl_seconds,
     churn_simulation_database,
 )
 from customer_retention_automation.api.schemas import (
     RoundApprovalLinkRequest,
+    RoundApprovalRecoveryRequest,
     RoundCaseDecisionRequest,
     RoundCaseRequest,
-)
-from customer_retention_automation.api.security import (
-    require_api_key,
 )
 from customer_retention_automation.retention.round_cases import (
     RoundCaseConflictError,
@@ -20,6 +19,8 @@ from customer_retention_automation.retention.round_cases import (
     get_round_case,
     list_round_cases,
     mark_round_dispatch_failed,
+    recover_round_approval,
+    recover_round_dispatch,
     register_round_approval_link,
 )
 
@@ -32,10 +33,12 @@ router = APIRouter(
 @router.post(
     "",
     status_code=201,
-    dependencies=[Depends(require_api_key)],
 )
-def create_retention_round_case(payload: RoundCaseRequest) -> dict:
-    """Create a customer case for one evaluation round."""
+def create_retention_round_case(
+    payload: RoundCaseRequest,
+    response: Response,
+) -> dict:
+    """Create or retrieve a customer case for one evaluation round."""
     database = churn_simulation_database()
 
     try:
@@ -51,22 +54,22 @@ def create_retention_round_case(payload: RoundCaseRequest) -> dict:
             detail=str(exc),
         ) from exc
 
-    if not created:
-        raise HTTPException(
-            status_code=409,
-            detail="Retention case already exists for this round",
-        )
-
     case_id = f"{payload.round_id}:{payload.customer_id}"
     case = get_round_case(database, case_id)
 
     if case is None:
         raise HTTPException(
             status_code=500,
-            detail="Created case could not be retrieved",
+            detail="Retention case could not be retrieved",
         )
 
-    return case
+    if not created:
+        response.status_code = 200
+
+    return {
+        **case,
+        "created_now": created,
+    }
 
 
 @router.get("")
@@ -106,7 +109,6 @@ def get_retention_round_case(case_id: str) -> dict:
 
 @router.post(
     "/{case_id}/decision",
-    dependencies=[Depends(require_api_key)],
 )
 def decide_retention_round_case(
     case_id: str,
@@ -139,7 +141,6 @@ def decide_retention_round_case(
 
 @router.post(
     "/{case_id}/approval-link",
-    dependencies=[Depends(require_api_key)],
 )
 def register_retention_round_approval_link(
     case_id: str,
@@ -153,6 +154,7 @@ def register_retention_round_approval_link(
             approval_url=payload.approval_url,
             approval_execution_id=payload.approval_execution_id,
             proposed_discount_percent=payload.proposed_discount_percent,
+            ttl_seconds=approval_ttl_seconds(),
         )
     except LookupError as exc:
         raise HTTPException(
@@ -170,15 +172,26 @@ def register_retention_round_approval_link(
             detail=str(exc),
         ) from exc
 
+    case = get_round_case(
+        churn_simulation_database(),
+        case_id,
+    )
+
+    if case is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Retention case could not be retrieved",
+        )
+
     return {
         "case_id": case_id,
         "registered_now": created,
+        "approval_expires_at": case["approval_expires_at"],
     }
 
 
 @router.post(
     "/{case_id}/dispatch-failed",
-    dependencies=[Depends(require_api_key)],
 )
 def mark_retention_round_dispatch_failed(case_id: str) -> dict:
     """Record a failed approval dispatch."""
@@ -197,3 +210,63 @@ def mark_retention_round_dispatch_failed(case_id: str) -> dict:
             status_code=409,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/{case_id}/recover-dispatch")
+def recover_retention_round_dispatch(case_id: str) -> dict:
+    """Prepare a failed approval dispatch for controlled recovery."""
+    try:
+        case, recovered = recover_round_dispatch(
+            churn_simulation_database(),
+            case_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+    except RoundCaseConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    return {
+        **case,
+        "recovered_now": recovered,
+    }
+
+
+@router.post("/{case_id}/recover-approval")
+def recover_retention_round_approval(
+    case_id: str,
+    payload: RoundApprovalRecoveryRequest,
+) -> dict:
+    """Revoke an expired or manually terminated approval."""
+    try:
+        case, recovered = recover_round_approval(
+            database=churn_simulation_database(),
+            case_id=case_id,
+            expected_execution_id=payload.expected_execution_id,
+            reason=payload.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+    except RoundCaseConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+
+    return {
+        **case,
+        "recovered_now": recovered,
+    }

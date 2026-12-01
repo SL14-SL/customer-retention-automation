@@ -1,6 +1,6 @@
 """FastAPI application for synthetic customer retention automation."""
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from customer_retention_automation.api.routes.cases import (
     router as cases_router,
@@ -14,6 +14,7 @@ from customer_retention_automation.api.routes.health import (
 from customer_retention_automation.api.routes.simulation import (
     router as simulation_router,
 )
+from customer_retention_automation.api.security import require_api_key
 
 app = FastAPI(
     title="Customer Retention Automation API",
@@ -24,6 +25,16 @@ app = FastAPI(
 )
 
 app.include_router(health_router)
-app.include_router(simulation_router)
-app.include_router(cases_router)
-app.include_router(emails_router)
+
+app.include_router(
+    simulation_router,
+    dependencies=[Depends(require_api_key)],
+)
+app.include_router(
+    cases_router,
+    dependencies=[Depends(require_api_key)],
+)
+app.include_router(
+    emails_router,
+    dependencies=[Depends(require_api_key)],
+)

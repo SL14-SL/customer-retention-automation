@@ -25,6 +25,7 @@ services:
     environment:
       CHURN_SIM_DATABASE: /app/data/retention_churn_sim.sqlite
       RETENTION_API_KEY: ${RETENTION_API_KEY:?RETENTION_API_KEY must be configured}
+      RETENTION_APPROVAL_TTL_SECONDS: ${RETENTION_APPROVAL_TTL_SECONDS:-259200}
     volumes:
       - retention_data:/app/data
     command:
@@ -54,6 +55,7 @@ services:
       - "127.0.0.1:8504:8503"
     environment:
       RETENTION_API_URL: http://api:8000
+      RETENTION_API_KEY: ${RETENTION_API_KEY:?RETENTION_API_KEY must be configured}
     command:
       - streamlit
       - run

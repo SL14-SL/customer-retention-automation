@@ -111,7 +111,7 @@ cd customer-retention-automation
 
 ### 2. Configure API authentication
 
-The Docker Compose deployment uses API-key authentication to protect state-changing retention operations.
+The Docker Compose deployment uses API-key authentication to protect all retention and simulation data endpoints. The health endpoint remains publicly accessible.
 
 Generate a random API key:
 
@@ -436,29 +436,62 @@ The simulation demonstrates workflow orchestration, state management, approval h
 
 ## API Security
 
-The application implements API-key authentication for state-changing retention operations.
+The application implements API-key authentication for all retention and
+simulation data endpoints, including read and write operations.
 
-When `RETENTION_API_KEY` is configured, all POST endpoints require a valid `X-API-Key` header.
+When `RETENTION_API_KEY` is configured, all business data requests
+require a valid `X-API-Key` header.
 
 | Request | Expected response |
 |---|---|
 | `GET /health` without authentication | HTTP 200 |
-| POST request without an API key | HTTP 401 |
-| POST request with an invalid API key | HTTP 401 |
-| POST request with a valid API key | Processed normally |
+| Retention request without an API key | HTTP 401 |
+| Retention request with an invalid API key | HTTP 401 |
+| Retention request with a valid API key | Processed normally |
 | POST request with a valid API key and invalid payload | HTTP 422 |
 
-The Docker Compose configuration requires an API key. For local development and automated testing, the application can also run without authentication when no key is configured.
+The Docker Compose configuration requires an API key. For local
+development and automated testing, the application can also run without
+authentication when no key is configured.
+
+All published Docker Compose ports are bound to localhost.
 
 ### n8n integration
 
-n8n authenticates its state-changing API requests using a shared Header Auth credential.
+n8n authenticates all retention API requests using a shared Header Auth
+credential.
 
-The credential is automatically provisioned during initial setup and referenced by both imported workflows.
+The credential is automatically provisioned during initial setup and
+referenced by both imported workflows.
 
-The API key is read from the local `.env` file and is not included in the workflow JSON exports.
+The API key is read from the local `.env` file and is not included in
+the workflow JSON exports.
 
-The complete configuration procedure is described in the [Quick Start](#quick-start).
+### Dashboard integration
+
+The Streamlit dashboard receives the API key through its environment
+configuration and includes it in requests to FastAPI.
+
+The dashboard is intended for trusted local access. API-key
+authentication does not replace individual user authentication or
+role-based authorization.
+
+### Approval simulation
+
+When running the approval simulation script locally, load the API key
+into the process environment first:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+The script includes the API key only in retention API requests.
+The key is not sent to n8n approval forms.
+
+The complete configuration procedure is described in the
+[Quick Start](#quick-start).
 
 ## Production Considerations
 

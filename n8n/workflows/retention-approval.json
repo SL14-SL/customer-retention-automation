@@ -5,13 +5,12 @@
       "parameters": {
         "resume": "form",
         "formTitle": "Retention Discount Approval",
-        "formDescription": "={{\n  'Customer: '\n  + $('When Executed by Another Workflow').first().json.customer_id\n  + '\\nCase ID: '\n  + $('When Executed by Another Workflow').first().json.case_id\n  + '\\nSimulation round: '\n  + $('When Executed by Another Workflow').first().json.round_id\n  + '\\nSynthetic churn risk: '\n  + (\n      $('When Executed by Another Workflow')\n        .first().json.churn_probability * 100\n    ).toFixed(1) + '%'\n  + '\\nProposed discount: '\n  + $('When Executed by Another Workflow')\n      .first().json.proposed_discount_percent + '%'\n  + '\\n\\nApprove or reject this retention offer.'\n}}",
+        "formDescription": "={{\n  'Customer: '\n  + $('When Executed by Another Workflow').first().json.customer_id\n  + '\\nCase ID: '\n  + $('When Executed by Another Workflow').first().json.case_id\n  + '\\nSimulation round: '\n  + $('When Executed by Another Workflow').first().json.round_id\n  + '\\nSynthetic churn risk: '\n  + (\n      $('When Executed by Another Workflow')\n        .first().json.churn_probability * 100\n    ).toFixed(1) + '%'\n  + '\\nProposed discount: '\n  + $('When Executed by Another Workflow')\n      .first().json.proposed_discount_percent + '%'\n  + '\\nApproval expires (UTC): '\n  + $json.approval_expires_at\n  + '\\n\\nApprove or reject this retention offer.'\n}}",
         "formFields": {
           "values": [
             {
               "fieldLabel": "decision",
               "fieldType": "dropdown",
-              "defaultValue": "approved",
               "fieldOptions": {
                 "values": [
                   {
@@ -26,7 +25,10 @@
             }
           ]
         },
-        "options": {}
+        "options": {},
+        "limitWaitTime": true,
+        "limitType": "atSpecifiedTime",
+        "maxDateAndTime": "={{ $json.approval_expires_at.replace(' ', 'T') + 'Z' }}"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -35,7 +37,7 @@
         96
       ],
       "id": "a5c22d25-8c00-49cb-be85-4cde9e4a7f64",
-      "name": "Wait",
+      "name": "Wait for Approval",
       "webhookId": "ff47510d-6e1a-4351-97ff-f4f18e52a389"
     },
     {
@@ -65,11 +67,11 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        880,
-        96
+        1152,
+        0
       ],
       "id": "d61c9544-0331-43ef-a32f-601a1fe3c648",
-      "name": "If"
+      "name": "Discount Approved?"
     },
     {
       "parameters": {
@@ -80,13 +82,15 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{\n  {\n    status: \"approved\",\n    approval_execution_id: String($execution.id)\n  }\n}}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1328,
-        0
+        1376,
+        -96
       ],
       "id": "72ec50ea-6786-409e-be9c-300959cdaa38",
       "name": "Save Approval",
@@ -95,7 +99,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -106,13 +114,15 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{\n  {\n    status: \"rejected\",\n    approval_execution_id: String($execution.id)\n  }\n}}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1328,
-        192
+        1376,
+        96
       ],
       "id": "c9a87c8c-ba3f-4764-894b-d826c54c9257",
       "name": "Save Rejection",
@@ -121,7 +131,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -180,7 +194,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{\n  {\n    approval_url: $('Prepare Approval Link').first().json.approval_url,\n    approval_execution_id: String($execution.id),\n    proposed_discount_percent: $('Prepare Approval Link').first().json.proposed_discount_percent\n  }\n}}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -195,7 +211,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -203,13 +223,15 @@
         "url": "={{\n  'http://api:8000/retention/round-cases/'\n  + $json.case_id\n  + '/email-job'\n}}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1552,
-        0
+        1600,
+        -96
       ],
       "id": "7fd7a34d-01f1-4e84-a2dc-75edd3cd5f0e",
       "name": "Create Email Job",
@@ -218,7 +240,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -226,13 +252,15 @@
         "url": "={{\n  'http://api:8000/retention/round-cases/'\n  + $json.case_id\n  + '/simulate-email'\n}}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1776,
-        0
+        1824,
+        -96
       ],
       "id": "340722ca-c84e-4dbc-9ecd-ff7d4f2b08bd",
       "name": "Simulate Email",
@@ -241,23 +269,76 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "037d462a-93a4-41ee-b133-6cb9d3439824",
+              "leftValue": "={{ ['approved', 'rejected'].includes($json.decision) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        928,
+        96
+      ],
+      "id": "387561ef-47f3-4f2a-98ae-19ae595be10b",
+      "name": "Valid Decision Received?"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ {\n  case_id: $('Register Approval Link').first().json.case_id,\n  approval_expires_at: $('Register Approval Link').first().json.approval_expires_at,\n  outcome: 'no_valid_decision'\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1152,
+        384
+      ],
+      "id": "b1faf796-ce2c-489d-90ed-46f52be2a070",
+      "name": "No Valid Decision"
     }
   ],
   "pinData": {},
   "connections": {
-    "Wait": {
+    "Wait for Approval": {
       "main": [
         [
           {
-            "node": "If",
+            "node": "Valid Decision Received?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "If": {
+    "Discount Approved?": {
       "main": [
         [
           {
@@ -301,7 +382,7 @@
       "main": [
         [
           {
-            "node": "Wait",
+            "node": "Wait for Approval",
             "type": "main",
             "index": 0
           }
@@ -324,6 +405,24 @@
         [
           {
             "node": "Simulate Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Decision Received?": {
+      "main": [
+        [
+          {
+            "node": "Discount Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Valid Decision",
             "type": "main",
             "index": 0
           }
