@@ -371,3 +371,77 @@ def test_wrong_execution_cannot_approve(database):
     case = get_round_case(database, case_id)
     assert case is not None
     assert case["status"] == "pending"
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_identical_decision_is_idempotent(database, decision):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    first = decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+    second = decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+
+    assert first["status"] == decision
+    assert second == first
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_repeated_decision_requires_matching_execution(
+    database,
+    decision,
+):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+
+    with pytest.raises(
+        RoundCaseConflictError,
+        match="Approval execution does not match",
+    ):
+        decide_round_case(
+            database,
+            case_id,
+            decision,
+            "execution-wrong",
+        )
+
+
+def test_rejected_decision_cannot_be_changed(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    decide_round_case(
+        database,
+        case_id,
+        "rejected",
+        "execution-123",
+    )
+
+    with pytest.raises(RoundCaseConflictError):
+        decide_round_case(
+            database,
+            case_id,
+            "approved",
+            "execution-123",
+        )
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert case["status"] == "rejected"

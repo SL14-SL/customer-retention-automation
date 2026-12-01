@@ -230,7 +230,7 @@ def decide_round_case(
     decision: Literal["approved", "rejected"],
     approval_execution_id: str,
 ) -> dict:
-    """Decide a pending discount offer from its registered execution."""
+    """Apply or safely repeat a registered approval decision."""
     if decision not in {"approved", "rejected"}:
         raise ValueError("Decision must be approved or rejected")
 
@@ -260,11 +260,6 @@ def decide_round_case(
         if row["action"] != "offer_discount":
             raise RoundCaseConflictError("Only discount offers require approval")
 
-        if row["status"] != "pending":
-            raise RoundCaseConflictError(
-                "Only pending cases can be approved or rejected"
-            )
-
         if (
             row["approval_execution_id"] is None
             or row["approval_execution_id"] != approval_execution_id
@@ -273,15 +268,27 @@ def decide_round_case(
                 "Approval execution does not match the registered execution"
             )
 
-        connection.execute(
-            """
-            UPDATE retention_round_cases
-            SET status = ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE case_id = ?
-            """,
-            (decision, case_id),
+        current_status = row["status"]
+
+        already_applied = current_status == decision or (
+            current_status == "completed" and decision == "approved"
         )
+
+        if not already_applied:
+            if current_status != "pending":
+                raise RoundCaseConflictError(
+                    "Only pending cases can receive a new decision"
+                )
+
+            connection.execute(
+                """
+                UPDATE retention_round_cases
+                SET status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE case_id = ?
+                """,
+                (decision, case_id),
+            )
 
     result = get_round_case(database, case_id)
 

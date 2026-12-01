@@ -400,3 +400,74 @@ def test_email_job_for_unknown_case_returns_404(
     response = client.post("/retention/round-cases/missing/email-job")
 
     assert response.status_code == 404
+
+
+def test_approval_request_is_idempotent(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    before = client.get(f"/retention/round-cases/{case_id}")
+
+    assert before.status_code == 200
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/decision",
+        json={
+            "status": "approved",
+            "approval_execution_id": "execution-123",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == before.json()
+
+
+def test_conflicting_decision_returns_409(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/decision",
+        json={
+            "status": "rejected",
+            "approval_execution_id": "execution-123",
+        },
+    )
+
+    assert response.status_code == 409
+
+    case = client.get(f"/retention/round-cases/{case_id}")
+
+    assert case.status_code == 200
+    assert case.json()["status"] == "approved"
+
+
+def test_completed_case_accepts_repeated_approval(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    assert client.post(f"/retention/round-cases/{case_id}/email-job").status_code == 201
+
+    assert (
+        client.post(f"/retention/round-cases/{case_id}/simulate-email").status_code
+        == 200
+    )
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/decision",
+        json={
+            "status": "approved",
+            "approval_execution_id": "execution-123",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
+
+    outbox = client.get("/retention/round-email-jobs")
+
+    assert outbox.status_code == 200
+    assert outbox.json()["count"] == 1

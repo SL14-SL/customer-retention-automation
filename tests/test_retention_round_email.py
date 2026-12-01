@@ -197,3 +197,86 @@ def test_rejected_discount_cannot_create_email(database):
 
     with pytest.raises(RoundCaseConflictError):
         create_round_email_job(database, case_id)
+
+
+def test_completed_discount_accepts_repeated_approval(database):
+    case_id = "day-000:synthetic-0121"
+
+    register_discount(database)
+    decide_round_case(
+        database,
+        case_id,
+        "approved",
+        "execution-123",
+    )
+
+    create_round_email_job(database, case_id)
+    simulate_round_email(database, case_id)
+
+    completed = get_round_case(database, case_id)
+
+    repeated = decide_round_case(
+        database,
+        case_id,
+        "approved",
+        "execution-123",
+    )
+
+    assert completed is not None
+    assert repeated["status"] == "completed"
+    assert repeated == completed
+    assert len(list_round_email_jobs(database)) == 1
+
+
+def test_completed_discount_cannot_be_rejected(database):
+    case_id = "day-000:synthetic-0121"
+
+    register_discount(database)
+    decide_round_case(
+        database,
+        case_id,
+        "approved",
+        "execution-123",
+    )
+
+    create_round_email_job(database, case_id)
+    simulate_round_email(database, case_id)
+
+    with pytest.raises(RoundCaseConflictError):
+        decide_round_case(
+            database,
+            case_id,
+            "rejected",
+            "execution-123",
+        )
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert case["status"] == "completed"
+
+
+def test_completed_discount_rejects_wrong_execution(database):
+    case_id = "day-000:synthetic-0121"
+
+    register_discount(database)
+    decide_round_case(
+        database,
+        case_id,
+        "approved",
+        "execution-123",
+    )
+
+    create_round_email_job(database, case_id)
+    simulate_round_email(database, case_id)
+
+    with pytest.raises(
+        RoundCaseConflictError,
+        match="Approval execution does not match",
+    ):
+        decide_round_case(
+            database,
+            case_id,
+            "approved",
+            "execution-wrong",
+        )
