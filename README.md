@@ -22,16 +22,34 @@ Screenshots show a completed demonstration run using synthetic customer data and
 
 ## Features
 
+### Retention Automation
+
 - **Synthetic customer simulation:** Generate 300 reproducible customer records with baseline churn probabilities.
 - **Recurring risk evaluations:** Evaluate customers at days 0, 30, and 60.
 - **Simulated churn:** Track customer cancellations and exclude churned customers from future evaluations.
 - **Retention decisions:** Assign `no_action`, `send_email`, or `offer_discount` based on simulated risk.
-- **n8n automation:** Process retention cases and handle branching workflows.
-- **Human approval:** Route discount proposals to an approval form before execution.
-- **Email simulation:** Generate and record email jobs without contacting real customers.
-- **Operational dashboard:** Explore customer risk, retention cases, decisions, and email history.
-- **Persistent storage:** Store simulation results and automation state in SQLite.
+- **Configurable n8n workflows:** Process retention cases using configurable evaluation rounds and discount proposals.
+- **Human approval:** Route discount proposals through explicit approval or rejection decisions.
+- **Email simulation:** Generate and process email jobs without contacting real customers.
+- **Operational dashboard:** Explore customer risk, retention cases, approval decisions, and email history.
+
+### Reliability and Security
+
+- **Idempotent processing:** Repeated workflow executions do not create duplicate retention cases or email jobs.
+- **Controlled retries:** Handle temporary API failures using bounded retries and request timeouts.
+- **Persistent workflow state:** Resume eligible incomplete processing steps without repeating completed actions.
+- **Protected approval links:** Use signed n8n forms with configurable expiration times.
+- **Approval recovery:** Recover expired or manually terminated approval executions while preventing stale decisions.
+- **API authentication:** Protect retention and simulation endpoints with a shared API key.
+- **Persistent storage:** Preserve application and workflow state across normal container restarts.
+
+### Deployment and Verification
+
 - **Reproducible deployment:** Run the application using Docker Compose.
+- **Automated credential provisioning:** Validate configuration and import aligned credentials and workflow definitions.
+- **Isolated testing environment:** Verify fresh installations without affecting the main demo.
+- **Acceptance CLI:** Validate installation readiness, processing consistency, approval outcomes, and idempotency.
+- **Automated quality checks:** Verify application behavior with pytest, Ruff, and GitHub Actions.
 
 ## Architecture
 
@@ -102,7 +120,10 @@ The workflow processes evaluated customers, routes them to the appropriate reten
 - Python 3
 - A web browser
 
-Python 3 and Bash are required for the installation helper. uv is only required for local development, automated tests, and the approval simulation script.
+Python 3 and Bash are required for the installation helper.
+
+uv is required for local development, automated tests, the approval
+simulation helper, and the acceptance CLI.
 
 On Windows, running the installation commands through WSL is recommended.
 
@@ -116,8 +137,7 @@ cd customer-retention-automation
 ### 2. Configure API authentication
 
 The Docker Compose deployment uses API-key authentication to protect
-all retention and simulation data endpoints. The health endpoint
-remains publicly accessible.
+all retention and simulation data endpoints. The health endpoint does not require authentication.
 
 Create a local configuration file:
 
@@ -249,11 +269,18 @@ bash scripts/setup_n8n.sh --overwrite
 
 ## Running the Demo
 
-### 1. Select a simulation round
+### 1. Configure the retention workflow
 
 Open the `Customer Retention Automation` workflow in n8n.
 
-In the `Simulation Config` node, select one of the available rounds:
+The `Simulation Config` node provides two configuration parameters:
+
+| Parameter | Default | Description |
+|---|---|---|
+| `round_id` | `day-000` | Evaluation round to process |
+| `proposed_discount_percent` | `10` | Proposed retention discount in percent |
+
+The available simulation rounds are:
 
 | Round | Day | Active customers |
 |---|---:|---:|
@@ -261,7 +288,18 @@ In the `Simulation Config` node, select one of the available rounds:
 | `day-030` | 30 | 287 |
 | `day-060` | 60 | 276 |
 
-These counts are produced by the default deterministic simulation configuration.
+These counts are produced by the default deterministic simulation
+configuration.
+
+The workflow validates its configuration before retrieving customer
+evaluations or creating retention cases.
+
+Discount proposals must be greater than 0 and no greater than 100
+percent.
+
+Changes to the configured discount apply to newly registered
+proposals. Reprocessing an existing case does not overwrite its
+previously registered discount or approval decision.
 
 ### 2. Execute the retention workflow
 
@@ -281,10 +319,18 @@ Discount proposals are registered with a unique n8n approval execution.
 
 You can review them manually through the approval forms or simulate decisions using the provided helper script.
 
-First, install the local Python dependencies:
+The approval simulation helper targets the main demo environment
+and its local Docker containers.
+
+Install the local development dependencies and load the API
+configuration:
 
 ```bash
-uv sync --locked
+uv sync --locked --dev
+
+set -a
+source .env
+set +a
 ```
 
 Preview the planned decisions:
@@ -625,6 +671,32 @@ The dashboard is intended for trusted local access. API-key
 authentication does not replace individual user authentication or
 role-based authorization.
 
+### Approval Security
+
+Discount proposals are associated with individual n8n approval
+executions and protected by signed approval form URLs.
+
+The approval mechanism includes:
+
+- Explicit approval or rejection without a preselected decision.
+- Execution-specific approval link registration.
+- Configurable approval expiration, with a default of 72 hours.
+- Validation of the registered execution ID before accepting a decision.
+- Rejection of expired or revoked approval executions.
+- Idempotent handling of repeated decisions and email processing.
+
+Approval expiration is enforced by both the workflow and the backend.
+Repeated registration of an existing approval does not extend its
+validity period.
+
+Signed approval URLs must be treated as confidential bearer links.
+Possession of a valid link does not establish the identity of the
+person submitting the decision.
+
+Production deployments requiring individual approval accountability
+must introduce authenticated approval access and appropriate
+authorization controls.
+
 ### Approval simulation
 
 When running the approval simulation script locally, load the API key
@@ -642,19 +714,102 @@ The key is not sent to n8n approval forms.
 The complete configuration procedure is described in the
 [Quick Start](#quick-start).
 
+## Workflow Reliability and Recovery
+
+The automation separates retention case creation, approval
+registration, decision processing, email job creation, and simulated
+delivery into individually persisted processing steps.
+
+### Idempotent Processing
+
+Each retention case is identified by its evaluation round and
+customer ID. Email jobs are uniquely associated with their retention
+case.
+
+Repeated workflow execution preserves existing decisions and
+completed actions rather than creating duplicate records.
+
+Eligible incomplete processing steps can be resumed by executing
+the corresponding evaluation round again.
+
+### Failure Handling
+
+HTTP requests use bounded timeouts and controlled retries where
+appropriate.
+
+Approval dispatch failures are recorded as persistent case states.
+Temporary API failures and repeated workflow executions have been
+verified in the isolated test environment.
+
+### Approval Recovery
+
+Expired or manually terminated approval executions can be recovered
+through the dedicated API endpoint:
+
+`POST /retention/round-cases/{case_id}/recover-approval`
+
+Recovery requires the expected approval execution ID and an explicit
+recovery reason.
+
+The backend revokes the previous approval registration before
+allowing a replacement execution to be registered.
+
+Previously revoked executions cannot register again or submit
+decisions for the recovered case.
+
+Recovery of manually terminated executions requires operator
+verification that the original n8n execution is no longer active.
+The backend does not independently verify n8n execution termination.
+
+### Verification
+
+The reliability mechanisms are covered by automated tests and
+practical integration scenarios, including:
+
+- Repeated workflow execution.
+- Temporary API unavailability.
+- Invalid API credentials.
+- Container restarts and persistent state.
+- Interrupted approval processing.
+- Expired and revoked approval executions.
+- Fresh installation and credential provisioning.
+
+These checks verify the local automation lifecycle and simulated
+email processing. They do not establish exactly-once delivery
+guarantees for external communication providers.
+
 ## Production Considerations
 
-The application demonstrates a complete local retention automation workflow, including API-key authentication, credential provisioning, and persistent state management.
+The application demonstrates a production-oriented automation
+architecture in a reproducible local environment using synthetic
+customer data and simulated email delivery.
 
-A deployment involving real customer data would require additional infrastructure-specific considerations, such as:
+It includes persistent processing state, API authentication,
+controlled retries, approval expiration, recovery mechanisms,
+idempotent processing, and repeatable acceptance checks.
 
-- Authentication and authorization for accessing customer information.
-- HTTPS and appropriate network access controls.
-- Production database infrastructure, backups, and recovery procedures.
-- Operational monitoring, audit logging, and security controls.
-- Integration with actual customer management and communication systems.
+Deployments involving real customer data or external services
+require additional environment-specific measures:
 
-The appropriate implementation depends on the target environment, organizational security requirements, and existing infrastructure.
+- **Identity and authorization:** Individual user authentication,
+  role-based access, and authenticated approval decisions.
+- **Secure infrastructure:** HTTPS, restricted network access,
+  managed secrets, and controlled dependency updates.
+- **Data infrastructure:** Appropriate database selection,
+  schema migrations, backups, and tested restoration procedures.
+- **Operational monitoring:** Centralized logging, metrics,
+  alerting, and documented incident response.
+- **External integrations:** CRM and email provider integration,
+  delivery status tracking, and provider-specific idempotency
+  mechanisms.
+- **Data protection:** Customer-specific retention policies,
+  access restrictions, and applicable privacy requirements.
+- **Business validation:** Validated churn predictions,
+  retention policies, and measurement of intervention effectiveness.
+
+The existing components provide a foundation for customer-specific
+implementations without requiring the demonstration to depend on
+external production systems.
 
 ## Related Project
 
