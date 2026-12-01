@@ -17,19 +17,6 @@
         "url": "={{ 'http://api:8000/retention/churn-simulation/rounds/' + $json.round_id + '/customers' }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "threshold",
-              "value": "0.8"
-            },
-            {
-              "name": "limit",
-              "value": "50"
-            }
-          ]
-        },
         "options": {
           "timeout": 15000
         }
@@ -37,11 +24,11 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        448,
+        720,
         640
       ],
       "id": "141aaede-d456-4c6c-965b-360318b62222",
-      "name": "HTTP Request",
+      "name": "Fetch Evaluated Customers",
       "credentials": {
         "httpHeaderAuth": {
           "id": "1OoEC812MPns7ct1",
@@ -61,11 +48,11 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1.1,
       "position": [
-        672,
+        960,
         640
       ],
       "id": "6fde5a7f-ebb6-42fa-b463-0e816e0c16a4",
-      "name": "Split Out"
+      "name": "Split Customers"
     },
     {
       "parameters": {
@@ -150,23 +137,23 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        896,
-        624
+        1200,
+        640
       ],
       "id": "0ea0f46b-ed1f-464c-889d-b21ded81c43a",
-      "name": "Switch"
+      "name": "Route Retention Action"
     },
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "=={{\n  {\n    case_id: $json.round_id + \":\" + $json.customer_id,\n    round_id: $json.round_id,\n    customer_id: $json.customer_id,\n    churn_probability: $json.churn_probability,\n    proposed_discount_percent: 10,\n    reason: \"Synthetic retention offer\"\n  }\n}}",
+        "jsonOutput": "={{\n  {\n    case_id: $json.round_id + \":\" + $json.customer_id,\n    round_id: $json.round_id,\n    customer_id: $json.customer_id,\n    churn_probability: $json.churn_probability,\n    proposed_discount_percent: $('Simulation Config').first().json.proposed_discount_percent\n  }\n}}",
         "options": {}
       },
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1216,
-        336
+        1520,
+        0
       ],
       "id": "2c778cf1-6581-4a97-8f18-ebbf9a178070",
       "name": "Discount Proposal"
@@ -193,11 +180,11 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1680,
-        352
+        2000,
+        0
       ],
       "id": "7f04d10a-aee4-47dc-974c-9a80089d37ed",
-      "name": "Create Retention Case",
+      "name": "Create Discount Case",
       "credentials": {
         "httpHeaderAuth": {
           "id": "1OoEC812MPns7ct1",
@@ -318,11 +305,11 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        1920,
-        336
+        2240,
+        0
       ],
       "id": "25ed3151-3cb3-4897-bee9-39820c59e60d",
-      "name": "case created?"
+      "name": "Route Discount Case"
     },
     {
       "parameters": {
@@ -333,11 +320,11 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        2320,
-        352
+        2480,
+        240
       ],
       "id": "cc486061-2e82-4cd6-81a0-3419ec39cd2f",
-      "name": "Duplicate Case log"
+      "name": "Skip Discount Case"
     },
     {
       "parameters": {
@@ -346,11 +333,11 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        1440,
-        336
+        1760,
+        0
       ],
       "id": "638c6d1c-638f-4126-bddc-f37a1d47fc2a",
-      "name": "Loop Over Items"
+      "name": "Loop Discount Cases"
     },
     {
       "parameters": {
@@ -364,11 +351,11 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "case_id": "={{ $('Loop Over Items').item.json.case_id }}",
-            "customer_id": "={{ $('Loop Over Items').item.json.customer_id }}",
-            "round_id": "={{ $('Loop Over Items').item.json.round_id }}",
-            "churn_probability": "={{ $('Loop Over Items').item.json.churn_probability }}",
-            "proposed_discount_percent": "={{ $('Loop Over Items').item.json.proposed_discount_percent }}"
+            "case_id": "={{ $('Loop Discount Cases').item.json.case_id }}",
+            "customer_id": "={{ $('Loop Discount Cases').item.json.customer_id }}",
+            "round_id": "={{ $('Loop Discount Cases').item.json.round_id }}",
+            "churn_probability": "={{ $('Loop Discount Cases').item.json.churn_probability }}",
+            "proposed_discount_percent": "={{ $('Loop Discount Cases').item.json.proposed_discount_percent }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -429,8 +416,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.4,
       "position": [
-        2080,
-        0
+        2720,
+        -240
       ],
       "id": "ca0926d0-f2da-4302-8624-dbce36bea9a7",
       "name": "Start Retention Approval",
@@ -443,11 +430,11 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        2272,
-        576
+        2480,
+        440
       ],
       "id": "493ac643-98c8-4e50-bd7d-b9014b904bf0",
-      "name": "Stop and Error"
+      "name": "Invalid Discount Response"
     },
     {
       "parameters": {
@@ -462,8 +449,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2336,
-        16
+        2960,
+        -160
       ],
       "id": "9fe703ac-251b-43e7-80d2-fd5dc34e9a71",
       "name": "Mark Dispatch Failed",
@@ -483,11 +470,11 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        2560,
-        16
+        3200,
+        -160
       ],
       "id": "91947fa4-f8e3-47b2-872f-54f023f96943",
-      "name": "Stop and Error1"
+      "name": "Approval Dispatch Error"
     },
     {
       "parameters": {
@@ -511,8 +498,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1200,
-        640
+        1520,
+        800
       ],
       "id": "5ecfd002-b2d7-4fc0-957d-9e9f9899619d",
       "name": "Create Outreach Case",
@@ -540,8 +527,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1680,
-        640
+        2000,
+        720
       ],
       "id": "6753f0b6-ebb6-4079-a953-b912dcef5938",
       "name": "Create Contact Email",
@@ -569,8 +556,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1904,
-        640
+        2240,
+        720
       ],
       "id": "af2e0d78-a14f-47ee-b88b-e6a20e2aaf3e",
       "name": "Simulate Contact Email",
@@ -607,8 +594,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1136,
-        1040
+        1520,
+        1440
       ],
       "id": "2ace88e5-add0-4cfc-98c9-9c9dc174bfab",
       "name": "Record No Action",
@@ -684,11 +671,11 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        1424,
-        640
+        1760,
+        800
       ],
       "id": "c7bbd9cf-82ad-4712-bd70-b60cf385ab7c",
-      "name": "Outreach Case Created?"
+      "name": "Route Outreach Case"
     },
     {
       "parameters": {
@@ -697,11 +684,11 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        1696,
-        1040
+        2000,
+        1120
       ],
       "id": "015e3569-ff9f-4b13-bb0b-47050b2b3df4",
-      "name": "Stop and Error2"
+      "name": "Invalid Outreach Response"
     },
     {
       "parameters": {
@@ -712,11 +699,11 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        1680,
-        832
+        2000,
+        920
       ],
       "id": "a238f8be-5394-485c-804c-063b3b06e585",
-      "name": "Outreach Duplicate Log"
+      "name": "Skip Completed Outreach"
     },
     {
       "parameters": {
@@ -755,8 +742,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        1344,
-        1024
+        1760,
+        1440
       ],
       "id": "c4363f94-9465-4abb-a21e-a1ede02fec4f",
       "name": "No Action Recorded?"
@@ -768,11 +755,11 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        1536,
-        1184
+        2000,
+        1560
       ],
       "id": "c5814ab8-0bae-4f4b-80c5-4c4431098629",
-      "name": "Stop and Error3"
+      "name": "Invalid No Action Response"
     },
     {
       "parameters": {
@@ -783,6 +770,12 @@
               "name": "round_id",
               "value": "day-000",
               "type": "string"
+            },
+            {
+              "id": "f9b5b028-a535-46b0-8cd0-2533fe25d583",
+              "name": "proposed_discount_percent",
+              "value": 10,
+              "type": "number"
             }
           ]
         },
@@ -791,7 +784,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        224,
+        240,
         640
       ],
       "id": "bd0db38e-4378-468c-bc8f-3ff75be047f9",
@@ -810,8 +803,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2160,
-        208
+        2480,
+        -240
       ],
       "id": "c1d7e360-ec77-460f-a904-fd445a6acc23",
       "name": "Recover Failed Dispatch",
@@ -839,8 +832,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2160,
-        448
+        2480,
+        0
       ],
       "id": "9d3e2716-4ba1-4b04-a0fb-e291f9ed7dac",
       "name": "Resume Discount Email Job",
@@ -868,8 +861,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2400,
-        448
+        2720,
+        0
       ],
       "id": "c659feb4-8d3b-4b82-8216-a3e77e436db9",
       "name": "Resume Discount Email Simulation",
@@ -883,6 +876,84 @@
       "onError": "stopWorkflow",
       "maxTries": 3,
       "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const config = $input.first().json;\n\nif (typeof config.round_id !== 'string' || !config.round_id.trim()) {\n  throw new Error('round_id must not be empty');\n}\n\nconst discount = config.proposed_discount_percent;\n\nif (typeof discount !== 'number' || !Number.isFinite(discount) || discount <= 0 || discount > 100) {\n  throw new Error('proposed_discount_percent must be between 0 and 100 (exclusive of 0)');\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        640
+      ],
+      "id": "eb26a695-a8d7-488f-9b67-c9688ec948c6",
+      "name": "Validate Configuration"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Configuration & Input\nConfigure the evaluation round and proposed discount. Validate settings and retrieve evaluated customers.",
+        "height": 400,
+        "width": 1440,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        440
+      ],
+      "id": "54e41ece-8cf9-400c-94da-564385f0a9d5",
+      "name": "Configuration and Input"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Discount Approval\nHuman approval, duplicate prevention, dispatch recovery and email simulation.",
+        "height": 1080,
+        "width": 1920,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        -440
+      ],
+      "id": "d22a2392-bd1f-4585-88e5-61c33ad69564",
+      "name": "Discount Approval Section"
+    },
+    {
+      "parameters": {
+        "content": "## 3. Customer Outreach\nProcess contact emails without discount approval.",
+        "height": 620,
+        "width": 960,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        660
+      ],
+      "id": "e71f3f1f-eba5-4fd7-a500-c9b92d8a8553",
+      "name": "Customer Outreach Section"
+    },
+    {
+      "parameters": {
+        "content": "## 4. No Action\nRecord evaluated customers requiring no intervention.",
+        "height": 420,
+        "width": 760,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        1300
+      ],
+      "id": "241ade8f-2263-48a6-8b1c-642771a3261f",
+      "name": "No Action Section"
     }
   ],
   "pinData": {},
@@ -898,29 +969,29 @@
         ]
       ]
     },
-    "HTTP Request": {
+    "Fetch Evaluated Customers": {
       "main": [
         [
           {
-            "node": "Split Out",
+            "node": "Split Customers",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Split Out": {
+    "Split Customers": {
       "main": [
         [
           {
-            "node": "Switch",
+            "node": "Route Retention Action",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Switch": {
+    "Route Retention Action": {
       "main": [
         [
           {
@@ -949,25 +1020,25 @@
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Loop Discount Cases",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Create Retention Case": {
+    "Create Discount Case": {
       "main": [
         [
           {
-            "node": "case created?",
+            "node": "Route Discount Case",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "case created?": {
+    "Route Discount Case": {
       "main": [
         [
           {
@@ -992,37 +1063,37 @@
         ],
         [
           {
-            "node": "Duplicate Case log",
+            "node": "Skip Discount Case",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Stop and Error",
+            "node": "Invalid Discount Response",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Loop Over Items": {
+    "Loop Discount Cases": {
       "main": [
         [],
         [
           {
-            "node": "Create Retention Case",
+            "node": "Create Discount Case",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Duplicate Case log": {
+    "Skip Discount Case": {
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Loop Discount Cases",
             "type": "main",
             "index": 0
           }
@@ -1033,7 +1104,7 @@
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Loop Discount Cases",
             "type": "main",
             "index": 0
           }
@@ -1051,7 +1122,7 @@
       "main": [
         [
           {
-            "node": "Stop and Error1",
+            "node": "Approval Dispatch Error",
             "type": "main",
             "index": 0
           }
@@ -1062,7 +1133,7 @@
       "main": [
         [
           {
-            "node": "Outreach Case Created?",
+            "node": "Route Outreach Case",
             "type": "main",
             "index": 0
           }
@@ -1080,7 +1151,7 @@
         ]
       ]
     },
-    "Outreach Case Created?": {
+    "Route Outreach Case": {
       "main": [
         [
           {
@@ -1091,14 +1162,14 @@
         ],
         [
           {
-            "node": "Outreach Duplicate Log",
+            "node": "Skip Completed Outreach",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Stop and Error2",
+            "node": "Invalid Outreach Response",
             "type": "main",
             "index": 0
           }
@@ -1121,7 +1192,7 @@
         [],
         [
           {
-            "node": "Stop and Error3",
+            "node": "Invalid No Action Response",
             "type": "main",
             "index": 0
           }
@@ -1132,7 +1203,7 @@
       "main": [
         [
           {
-            "node": "HTTP Request",
+            "node": "Validate Configuration",
             "type": "main",
             "index": 0
           }
@@ -1165,7 +1236,18 @@
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Loop Discount Cases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Configuration": {
+      "main": [
+        [
+          {
+            "node": "Fetch Evaluated Customers",
             "type": "main",
             "index": 0
           }

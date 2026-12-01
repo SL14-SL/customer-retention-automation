@@ -96,7 +96,7 @@ def get_recovery_node(workflow, node_name):
 def test_discount_recovery_switch_connections(recovery_workflow):
     node = get_recovery_node(
         recovery_workflow,
-        "case created?",
+        "Route Discount Case",
     )
 
     rules = node["parameters"]["rules"]["values"]
@@ -112,20 +112,20 @@ def test_discount_recovery_switch_connections(recovery_workflow):
 
     assert get_output_targets(
         recovery_workflow,
-        "case created?",
+        "Route Discount Case",
     ) == [
         ["Start Retention Approval"],
         ["Recover Failed Dispatch"],
         ["Resume Discount Email Job"],
-        ["Duplicate Case log"],
-        ["Stop and Error"],
+        ["Skip Discount Case"],
+        ["Invalid Discount Response"],
     ]
 
 
 def test_outreach_recovery_switch_connections(recovery_workflow):
     node = get_recovery_node(
         recovery_workflow,
-        "Outreach Case Created?",
+        "Route Outreach Case",
     )
 
     rules = node["parameters"]["rules"]["values"]
@@ -139,11 +139,11 @@ def test_outreach_recovery_switch_connections(recovery_workflow):
 
     assert get_output_targets(
         recovery_workflow,
-        "Outreach Case Created?",
+        "Route Outreach Case",
     ) == [
         ["Create Contact Email"],
-        ["Outreach Duplicate Log"],
-        ["Stop and Error2"],
+        ["Skip Completed Outreach"],
+        ["Invalid Outreach Response"],
     ]
 
 
@@ -172,7 +172,7 @@ def test_no_action_switch_accepts_successful_responses(
         "No Action Recorded?",
     ) == [
         [],
-        ["Stop and Error3"],
+        ["Invalid No Action Response"],
     ]
 
 
@@ -222,7 +222,7 @@ def test_discount_email_resumption_path(recovery_workflow):
         recovery_workflow,
         "Resume Discount Email Simulation",
     ) == [
-        ["Loop Over Items"],
+        ["Loop Discount Cases"],
     ]
 
 
@@ -346,7 +346,9 @@ def test_approval_form_requires_explicit_decision():
 
     workflow = json.loads(path.read_text(encoding="utf-8"))
 
-    node = next(node for node in workflow["nodes"] if node["name"] == "Wait")
+    node = next(
+        node for node in workflow["nodes"] if node["name"] == "Wait for Approval"
+    )
 
     fields = node["parameters"]["formFields"]["values"]
 
@@ -363,7 +365,7 @@ def test_approval_form_requires_explicit_decision():
 
 def test_approval_wait_uses_backend_expiration():
     workflow = load_workflow("retention-approval.json")
-    wait = get_recovery_node(workflow, "Wait")
+    wait = get_recovery_node(workflow, "Wait for Approval")
 
     parameters = wait["parameters"]
 
@@ -382,13 +384,13 @@ def test_approval_wait_uses_backend_expiration():
 def test_approval_wait_requires_valid_decision_before_processing():
     workflow = load_workflow("retention-approval.json")
 
-    assert get_output_targets(workflow, "Wait") == [
-        ["Decision received?"],
+    assert get_output_targets(workflow, "Wait for Approval") == [
+        ["Valid Decision Received?"],
     ]
 
     guard = get_recovery_node(
         workflow,
-        "Decision received?",
+        "Valid Decision Received?",
     )
 
     condition = guard["parameters"]["conditions"]["conditions"][0]
@@ -399,9 +401,9 @@ def test_approval_wait_requires_valid_decision_before_processing():
 
     assert get_output_targets(
         workflow,
-        "Decision received?",
+        "Valid Decision Received?",
     ) == [
-        ["If"],
+        ["Discount Approved?"],
         ["No Valid Decision"],
     ]
 
@@ -425,7 +427,82 @@ def test_missing_approval_decision_has_no_business_side_effects():
         .get("main")
     )
 
-    assert get_output_targets(workflow, "If") == [
+    assert get_output_targets(workflow, "Discount Approved?") == [
         ["Save Approval"],
         ["Save Rejection"],
+    ]
+
+
+def test_retention_workflow_has_central_configuration():
+    workflow = load_workflow("customer-retention-automation.json")
+
+    node = get_recovery_node(
+        workflow,
+        "Simulation Config",
+    )
+
+    assignments = node["parameters"]["assignments"]["assignments"]
+
+    config = {item["name"]: (item["type"], item["value"]) for item in assignments}
+
+    assert config == {
+        "round_id": ("string", "day-000"),
+        "proposed_discount_percent": ("number", 10),
+    }
+
+
+def test_customer_request_has_no_unused_query_parameters():
+    workflow = load_workflow("customer-retention-automation.json")
+
+    node = get_recovery_node(
+        workflow,
+        "Fetch Evaluated Customers",
+    )
+
+    parameters = node["parameters"]
+
+    assert not parameters.get("sendQuery", False)
+    assert "queryParameters" not in parameters
+
+
+def test_discount_proposal_uses_central_configuration():
+    workflow = load_workflow("customer-retention-automation.json")
+
+    node = get_recovery_node(
+        workflow,
+        "Discount Proposal",
+    )
+
+    expression = node["parameters"]["jsonOutput"]
+
+    assert expression.startswith("={{")
+    assert not expression.startswith("=={{")
+
+    assert "$('Simulation Config').first().json.proposed_discount_percent" in expression
+
+    assert "proposed_discount_percent: 10" not in expression
+
+
+def test_configuration_validated_before_customer_request():
+    workflow = load_workflow("customer-retention-automation.json")
+
+    node = get_recovery_node(
+        workflow,
+        "Validate Configuration",
+    )
+
+    assert node["type"] == "n8n-nodes-base.code"
+
+    assert get_output_targets(
+        workflow,
+        "Simulation Config",
+    ) == [
+        ["Validate Configuration"],
+    ]
+
+    assert get_output_targets(
+        workflow,
+        "Validate Configuration",
+    ) == [
+        ["Fetch Evaluated Customers"],
     ]

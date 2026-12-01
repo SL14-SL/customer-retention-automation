@@ -37,7 +37,7 @@
         96
       ],
       "id": "a5c22d25-8c00-49cb-be85-4cde9e4a7f64",
-      "name": "Wait",
+      "name": "Wait for Approval",
       "webhookId": "ff47510d-6e1a-4351-97ff-f4f18e52a389"
     },
     {
@@ -71,7 +71,7 @@
         0
       ],
       "id": "d61c9544-0331-43ef-a32f-601a1fe3c648",
-      "name": "If"
+      "name": "Discount Approved?"
     },
     {
       "parameters": {
@@ -307,7 +307,7 @@
         96
       ],
       "id": "387561ef-47f3-4f2a-98ae-19ae595be10b",
-      "name": "Decision received?"
+      "name": "Valid Decision Received?"
     },
     {
       "parameters": {
@@ -327,18 +327,18 @@
   ],
   "pinData": {},
   "connections": {
-    "Wait": {
+    "Wait for Approval": {
       "main": [
         [
           {
-            "node": "Decision received?",
+            "node": "Valid Decision Received?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "If": {
+    "Discount Approved?": {
       "main": [
         [
           {
@@ -382,7 +382,7 @@
       "main": [
         [
           {
-            "node": "Wait",
+            "node": "Wait for Approval",
             "type": "main",
             "index": 0
           }
@@ -411,11 +411,11 @@
         ]
       ]
     },
-    "Decision received?": {
+    "Valid Decision Received?": {
       "main": [
         [
           {
-            "node": "If",
+            "node": "Discount Approved?",
             "type": "main",
             "index": 0
           }
