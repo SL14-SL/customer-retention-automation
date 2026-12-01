@@ -1,6 +1,6 @@
 """API endpoints for simulated retention emails."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 
 from customer_retention_automation.api.config import (
     churn_simulation_database,
@@ -23,8 +23,11 @@ router = APIRouter(
     "/retention/round-cases/{case_id}/email-job",
     status_code=201,
 )
-def create_retention_round_email_job(case_id: str) -> dict:
-    """Create an email job for an eligible retention case."""
+def create_retention_round_email_job(
+    case_id: str,
+    response: Response,
+) -> dict:
+    """Create or retrieve the email job for an eligible retention case."""
     try:
         job, created = create_round_email_job(
             churn_simulation_database(),
@@ -42,12 +45,12 @@ def create_retention_round_email_job(case_id: str) -> dict:
         ) from exc
 
     if not created:
-        raise HTTPException(
-            status_code=409,
-            detail="Email job already exists for this case",
-        )
+        response.status_code = 200
 
-    return job
+    return {
+        **job,
+        "created_now": created,
+    }
 
 
 @router.post(

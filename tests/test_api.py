@@ -263,3 +263,140 @@ def test_authenticated_case_lookup(
 
     assert response.status_code == 200
     assert response.json()["case_id"] == case_id
+
+
+def prepare_approved_discount_case(client: TestClient) -> str:
+    """Create and approve a discount case through the API."""
+    response = client.get("/retention/churn-simulation/rounds/day-000/customers")
+    assert response.status_code == 200
+
+    customer = next(
+        item
+        for item in response.json()["customers"]
+        if item["action"] == "offer_discount"
+    )
+
+    response = client.post(
+        "/retention/round-cases",
+        json={
+            "round_id": customer["round_id"],
+            "customer_id": customer["customer_id"],
+            "action": customer["action"],
+        },
+    )
+    assert response.status_code == 201
+
+    case_id = response.json()["case_id"]
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/approval-link",
+        json={
+            "approval_url": "http://localhost:5679/form/test",
+            "approval_execution_id": "execution-123",
+            "proposed_discount_percent": 10.0,
+        },
+    )
+    assert response.status_code == 200
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/decision",
+        json={
+            "status": "approved",
+            "approval_execution_id": "execution-123",
+        },
+    )
+    assert response.status_code == 200
+
+    return case_id
+
+
+def test_email_job_creation_is_idempotent(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    endpoint = f"/retention/round-cases/{case_id}/email-job"
+
+    first = client.post(endpoint)
+    second = client.post(endpoint)
+
+    assert first.status_code == 201
+    assert second.status_code == 200
+
+    assert first.json()["created_now"] is True
+    assert second.json()["created_now"] is False
+
+    assert first.json()["case_id"] == second.json()["case_id"]
+    assert first.json()["created_at"] == second.json()["created_at"]
+    assert first.json()["body"] == second.json()["body"]
+
+    outbox = client.get("/retention/round-email-jobs")
+
+    assert outbox.status_code == 200
+    assert outbox.json()["count"] == 1
+
+
+def test_email_simulation_is_idempotent(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    response = client.post(f"/retention/round-cases/{case_id}/email-job")
+    assert response.status_code == 201
+
+    endpoint = f"/retention/round-cases/{case_id}/simulate-email"
+
+    first = client.post(endpoint)
+    second = client.post(endpoint)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    assert first.json()["simulated_now"] is True
+    assert second.json()["simulated_now"] is False
+
+    assert first.json()["simulated_at"] is not None
+    assert first.json()["simulated_at"] == second.json()["simulated_at"]
+
+    case = client.get(f"/retention/round-cases/{case_id}")
+
+    assert case.status_code == 200
+    assert case.json()["status"] == "completed"
+
+    outbox = client.get("/retention/round-email-jobs")
+
+    assert outbox.json()["count"] == 1
+
+
+def test_completed_case_returns_existing_email_job(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    job_endpoint = f"/retention/round-cases/{case_id}/email-job"
+    simulate_endpoint = f"/retention/round-cases/{case_id}/simulate-email"
+
+    assert client.post(job_endpoint).status_code == 201
+    assert client.post(simulate_endpoint).status_code == 200
+
+    response = client.post(job_endpoint)
+
+    assert response.status_code == 200
+    assert response.json()["created_now"] is False
+    assert response.json()["status"] == "simulated"
+
+    case = client.get(f"/retention/round-cases/{case_id}")
+
+    assert case.json()["status"] == "completed"
+
+    outbox = client.get("/retention/round-email-jobs")
+
+    assert outbox.json()["count"] == 1
+
+
+def test_email_job_for_unknown_case_returns_404(
+    client: TestClient,
+) -> None:
+    response = client.post("/retention/round-cases/missing/email-job")
+
+    assert response.status_code == 404
