@@ -197,3 +197,69 @@ def test_initial_email_outbox_empty(
 
     assert response.status_code == 200
     assert response.json()["count"] == 0
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/retention/churn-simulation/overview",
+        "/retention/churn-simulation/customers",
+        "/retention/churn-simulation/customers/synthetic-0001",
+        "/retention/churn-simulation/rounds/day-000/customers",
+        "/retention/round-cases",
+        "/retention/round-email-jobs",
+    ],
+)
+def test_authenticated_read_endpoints(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+) -> None:
+    monkeypatch.setenv("RETENTION_API_KEY", "test-secret")
+
+    response = client.get(
+        endpoint,
+        headers={"X-API-Key": "test-secret"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_authenticated_case_lookup(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RETENTION_API_KEY", "test-secret")
+
+    headers = {"X-API-Key": "test-secret"}
+
+    response = client.get(
+        "/retention/churn-simulation/rounds/day-000/customers",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    customer = response.json()["customers"][0]
+
+    response = client.post(
+        "/retention/round-cases",
+        headers=headers,
+        json={
+            "round_id": customer["round_id"],
+            "customer_id": customer["customer_id"],
+            "action": customer["action"],
+        },
+    )
+
+    assert response.status_code == 201
+
+    case_id = response.json()["case_id"]
+
+    response = client.get(
+        f"/retention/round-cases/{case_id}",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["case_id"] == case_id

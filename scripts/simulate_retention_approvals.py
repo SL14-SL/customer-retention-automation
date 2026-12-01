@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import time
 from urllib.parse import urlsplit
@@ -90,7 +91,18 @@ def validate_form_url(url: str) -> None:
 
 
 def get_case(client: httpx.Client, case_id: str) -> dict:
-    response = client.get(f"{API_URL}/retention/round-cases/{case_id}")
+    """Retrieve a case through the authenticated retention API."""
+    headers = {}
+
+    api_key = os.getenv("RETENTION_API_KEY")
+
+    if api_key:
+        headers["X-API-Key"] = api_key
+
+    response = client.get(
+        f"{API_URL}/retention/round-cases/{case_id}",
+        headers=headers,
+    )
     response.raise_for_status()
     return response.json()
 

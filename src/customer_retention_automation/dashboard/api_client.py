@@ -5,7 +5,7 @@ import os
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ROUND_IDS = ("day-000", "day-030", "day-060")
 
@@ -21,6 +21,18 @@ def api_base_url() -> str:
     return os.getenv("RETENTION_API_URL", DEFAULT_API_URL).rstrip("/")
 
 
+def api_headers() -> dict[str, str]:
+    """Return headers for authenticated API requests."""
+    headers = {"Accept": "application/json"}
+
+    api_key = os.getenv("RETENTION_API_KEY")
+
+    if api_key:
+        headers["X-API-Key"] = api_key
+
+    return headers
+
+
 def get_json(
     path: str,
     params: dict[str, str] | None = None,
@@ -31,8 +43,14 @@ def get_json(
     if params:
         url = f"{url}?{urlencode(params)}"
 
+    request = Request(
+        url,
+        headers=api_headers(),
+        method="GET",
+    )
+
     try:
-        with urlopen(url, timeout=15) as response:
+        with urlopen(request, timeout=15) as response:
             return json.load(response)
     except (
         HTTPError,

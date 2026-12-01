@@ -71,6 +71,7 @@ def test_workflow_exports_reference_expected_credential():
 
     expected_nodes = {
         "customer-retention-automation.json": {
+            "HTTP Request",
             "Create Retention Case",
             "Mark Dispatch Failed",
             "Create Outreach Case",

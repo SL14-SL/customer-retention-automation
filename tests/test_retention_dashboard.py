@@ -309,6 +309,7 @@ def test_get_json_uses_configured_api_url(
         "RETENTION_API_URL",
         "http://localhost:9999/",
     )
+    monkeypatch.setenv("RETENTION_API_KEY", "test-secret")
 
     payload = {"cases": [{"case_id": "test-case"}]}
 
@@ -323,10 +324,18 @@ def test_get_json_uses_configured_api_url(
         )
 
     assert result == payload
-    mocked_urlopen.assert_called_once_with(
-        "http://localhost:9999/retention/round-cases?round_id=day-000",
-        timeout=15,
+
+    mocked_urlopen.assert_called_once()
+
+    request = mocked_urlopen.call_args.args[0]
+
+    assert request.full_url == (
+        "http://localhost:9999/retention/round-cases?round_id=day-000"
     )
+    assert request.get_method() == "GET"
+    assert request.get_header("X-api-key") == "test-secret"
+    assert request.get_header("Accept") == "application/json"
+    assert mocked_urlopen.call_args.kwargs == {"timeout": 15}
 
 
 def test_get_json_wraps_connection_errors(
@@ -346,3 +355,24 @@ def test_get_json_wraps_connection_errors(
         match="Connection refused",
     ):
         api_client.get_json("/retention/round-cases")
+
+
+def test_api_headers_include_configured_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RETENTION_API_KEY", "test-secret")
+
+    assert api_client.api_headers() == {
+        "Accept": "application/json",
+        "X-API-Key": "test-secret",
+    }
+
+
+def test_api_headers_allow_local_demo_without_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RETENTION_API_KEY", raising=False)
+
+    assert api_client.api_headers() == {
+        "Accept": "application/json",
+    }

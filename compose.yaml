@@ -54,6 +54,7 @@ services:
       - "127.0.0.1:8504:8503"
     environment:
       RETENTION_API_URL: http://api:8000
+      RETENTION_API_KEY: ${RETENTION_API_KEY:?RETENTION_API_KEY must be configured}
     command:
       - streamlit
       - run

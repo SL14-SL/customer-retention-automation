@@ -1,6 +1,6 @@
 """API endpoints for round-specific retention cases."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 
 from customer_retention_automation.api.config import (
     churn_simulation_database,
@@ -9,9 +9,6 @@ from customer_retention_automation.api.schemas import (
     RoundApprovalLinkRequest,
     RoundCaseDecisionRequest,
     RoundCaseRequest,
-)
-from customer_retention_automation.api.security import (
-    require_api_key,
 )
 from customer_retention_automation.retention.round_cases import (
     RoundCaseConflictError,
@@ -32,7 +29,6 @@ router = APIRouter(
 @router.post(
     "",
     status_code=201,
-    dependencies=[Depends(require_api_key)],
 )
 def create_retention_round_case(payload: RoundCaseRequest) -> dict:
     """Create a customer case for one evaluation round."""
@@ -106,7 +102,6 @@ def get_retention_round_case(case_id: str) -> dict:
 
 @router.post(
     "/{case_id}/decision",
-    dependencies=[Depends(require_api_key)],
 )
 def decide_retention_round_case(
     case_id: str,
@@ -139,7 +134,6 @@ def decide_retention_round_case(
 
 @router.post(
     "/{case_id}/approval-link",
-    dependencies=[Depends(require_api_key)],
 )
 def register_retention_round_approval_link(
     case_id: str,
@@ -178,7 +172,6 @@ def register_retention_round_approval_link(
 
 @router.post(
     "/{case_id}/dispatch-failed",
-    dependencies=[Depends(require_api_key)],
 )
 def mark_retention_round_dispatch_failed(case_id: str) -> dict:
     """Record a failed approval dispatch."""
