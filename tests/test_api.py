@@ -1,12 +1,16 @@
 """Integration tests for the customer retention HTTP API."""
 
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from customer_retention_automation.api.app import app
+from customer_retention_automation.api.config import (
+    churn_simulation_database,
+)
 from customer_retention_automation.simulation.batch import (
     evaluate_customer_batch,
 )
@@ -679,3 +683,147 @@ def test_unknown_dispatch_recovery_returns_404(
     response = client.post("/retention/round-cases/missing/recover-dispatch")
 
     assert response.status_code == 404
+
+
+def prepare_pending_discount_case(client):
+    response = client.get("/retention/churn-simulation/rounds/day-000/customers")
+    assert response.status_code == 200
+
+    customer = next(
+        item
+        for item in response.json()["customers"]
+        if item["action"] == "offer_discount"
+    )
+
+    response = client.post(
+        "/retention/round-cases",
+        json={
+            "round_id": "day-000",
+            "customer_id": customer["customer_id"],
+            "action": "offer_discount",
+        },
+    )
+
+    assert response.status_code == 201
+
+    case_id = response.json()["case_id"]
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/approval-link",
+        json={
+            "approval_url": "http://localhost:5679/form/test",
+            "approval_execution_id": "execution-123",
+            "proposed_discount_percent": 10.0,
+        },
+    )
+
+    assert response.status_code in {200, 201}
+
+    return case_id
+
+
+def test_approval_registration_uses_configured_ttl(
+    client,
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "RETENTION_APPROVAL_TTL_SECONDS",
+        "3600",
+    )
+
+    before = datetime.now(UTC).replace(microsecond=0)
+
+    case_id = prepare_pending_discount_case(client)
+
+    after = datetime.now(UTC).replace(microsecond=0)
+
+    response = client.get(f"/retention/round-cases/{case_id}")
+
+    assert response.status_code == 200
+
+    case = response.json()
+
+    expires_at = datetime.strptime(
+        case["approval_expires_at"],
+        "%Y-%m-%d %H:%M:%S",
+    ).replace(tzinfo=UTC)
+
+    assert before + timedelta(hours=1) <= expires_at <= after + timedelta(hours=1)
+
+    assert case["status"] == "pending"
+    assert "approval_url" not in case
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_expired_approval_returns_conflict(
+    client,
+    decision,
+):
+    case_id = prepare_pending_discount_case(client)
+
+    with sqlite3.connect(churn_simulation_database()) as connection:
+        connection.execute(
+            """
+            UPDATE retention_round_cases
+            SET approval_expires_at = '2000-01-01 00:00:00'
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        )
+
+    before = client.get(f"/retention/round-cases/{case_id}").json()
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/decision",
+        json={
+            "status": decision,
+            "approval_execution_id": "execution-123",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Approval has expired"
+
+    after = client.get(f"/retention/round-cases/{case_id}").json()
+
+    assert after == before
+    assert after["status"] == "pending"
+
+    response = client.post(f"/retention/round-cases/{case_id}/email-job")
+
+    assert response.status_code == 409
+
+
+def test_api_registration_retry_preserves_expiration(
+    client,
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "RETENTION_APPROVAL_TTL_SECONDS",
+        "3600",
+    )
+
+    case_id = prepare_pending_discount_case(client)
+
+    before = client.get(f"/retention/round-cases/{case_id}").json()
+
+    monkeypatch.setenv(
+        "RETENTION_APPROVAL_TTL_SECONDS",
+        "864000",
+    )
+
+    response = client.post(
+        f"/retention/round-cases/{case_id}/approval-link",
+        json={
+            "approval_url": "http://localhost:5679/form/test",
+            "approval_execution_id": "execution-123",
+            "proposed_discount_percent": 10.0,
+        },
+    )
+
+    assert response.status_code in {200, 201}
+    assert response.json()["registered_now"] is False
+
+    after = client.get(f"/retention/round-cases/{case_id}").json()
+
+    assert after == before

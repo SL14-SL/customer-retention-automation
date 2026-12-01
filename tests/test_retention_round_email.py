@@ -1,5 +1,6 @@
 """Tests for round-specific simulated email delivery."""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -346,3 +347,54 @@ def test_concurrent_email_simulation_completes_only_once(database):
     assert case["status"] == "completed"
 
     assert len(list_round_email_jobs(database)) == 1
+
+
+def test_expired_discount_approval_cannot_create_email_job(
+    database,
+):
+    case_id = "day-000:synthetic-0121"
+
+    create_round_case(
+        database,
+        "day-000",
+        "synthetic-0121",
+        "offer_discount",
+    )
+
+    register_round_approval_link(
+        database,
+        case_id,
+        "http://localhost:5678/form/test",
+        "execution-123",
+        10.0,
+    )
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            UPDATE retention_round_cases
+            SET approval_expires_at = '2000-01-01 00:00:00'
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        )
+
+    with pytest.raises(
+        RoundCaseConflictError,
+        match="Approval has expired",
+    ):
+        decide_round_case(
+            database,
+            case_id,
+            "approved",
+            "execution-123",
+        )
+
+    with pytest.raises(RoundCaseConflictError):
+        create_round_email_job(database, case_id)
+
+    assert list_round_email_jobs(database) == []
+
+    case = get_round_case(database, case_id)
+
+    assert case["status"] == "pending"

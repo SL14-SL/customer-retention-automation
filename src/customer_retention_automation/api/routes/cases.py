@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Response
 
 from customer_retention_automation.api.config import (
+    approval_ttl_seconds,
     churn_simulation_database,
 )
 from customer_retention_automation.api.schemas import (
@@ -151,6 +152,7 @@ def register_retention_round_approval_link(
             approval_url=payload.approval_url,
             approval_execution_id=payload.approval_execution_id,
             proposed_discount_percent=payload.proposed_discount_percent,
+            ttl_seconds=approval_ttl_seconds(),
         )
     except LookupError as exc:
         raise HTTPException(

@@ -1,6 +1,7 @@
 """Round-specific retention cases for recurring customer evaluations."""
 
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -64,6 +65,7 @@ def initialize_round_case_database(database: Path) -> None:
             "approval_url": "TEXT",
             "approval_execution_id": "TEXT",
             "proposed_discount_percent": "REAL",
+            "approval_expires_at": "TEXT",
         }
 
         for column_name, column_type in new_columns.items():
@@ -72,6 +74,20 @@ def initialize_round_case_database(database: Path) -> None:
                     f"ALTER TABLE retention_round_cases "
                     f"ADD COLUMN {column_name} {column_type}"
                 )
+
+        if "approval_expires_at" not in existing_columns:
+            connection.execute(
+                """
+                UPDATE retention_round_cases
+                SET approval_expires_at = datetime(
+                    updated_at,
+                    '+259200 seconds'
+                )
+                WHERE status = 'pending'
+                  AND approval_execution_id IS NOT NULL
+                  AND approval_expires_at IS NULL
+                """
+            )
 
 
 def build_case_id(round_id: str, customer_id: str) -> str:
@@ -164,7 +180,8 @@ def get_round_case(
                 c.created_at,
                 c.updated_at,
                 c.approval_execution_id,
-                c.proposed_discount_percent
+                c.proposed_discount_percent,
+                c.approval_expires_at
             FROM retention_round_cases AS c
             JOIN retention_evaluation_rounds AS r
                 ON r.round_id = c.round_id
@@ -200,6 +217,7 @@ def list_round_cases(
             c.created_at,
             c.approval_execution_id,
             c.proposed_discount_percent,
+            c.approval_expires_at,
             c.updated_at
         FROM retention_round_cases AS c
         JOIN retention_evaluation_rounds AS r
@@ -248,7 +266,8 @@ def decide_round_case(
             SELECT
                 action,
                 status,
-                approval_execution_id
+                approval_execution_id,
+                approval_expires_at
             FROM retention_round_cases
             WHERE case_id = ?
             """,
@@ -281,6 +300,17 @@ def decide_round_case(
                     "Only pending cases can receive a new decision"
                 )
 
+            if row["approval_expires_at"] is None:
+                raise RoundCaseConflictError("Approval has no registered expiration")
+
+            expires_at = datetime.strptime(
+                row["approval_expires_at"],
+                "%Y-%m-%d %H:%M:%S",
+            ).replace(tzinfo=UTC)
+
+            if datetime.now(UTC) >= expires_at:
+                raise RoundCaseConflictError("Approval has expired")
+
             connection.execute(
                 """
                 UPDATE retention_round_cases
@@ -305,8 +335,9 @@ def register_round_approval_link(
     approval_url: str,
     approval_execution_id: str,
     proposed_discount_percent: float,
+    ttl_seconds: int = 259_200,
 ) -> bool:
-    """Register the approval execution and proposed discount."""
+    """Register a time-limited approval execution and proposed discount."""
     if not approval_url.startswith(("http://", "https://")):
         raise ValueError("A valid HTTP approval URL is required")
 
@@ -315,6 +346,9 @@ def register_round_approval_link(
 
     if not 0 < proposed_discount_percent <= 100:
         raise ValueError("Discount must be between 0 and 100 percent")
+
+    if ttl_seconds <= 0:
+        raise ValueError("Approval validity period must be positive")
 
     initialize_round_case_database(database)
 
@@ -328,7 +362,8 @@ def register_round_approval_link(
                 status,
                 approval_url,
                 approval_execution_id,
-                proposed_discount_percent
+                proposed_discount_percent,
+                approval_expires_at
             FROM retention_round_cases
             WHERE case_id = ?
             """,
@@ -354,12 +389,17 @@ def register_round_approval_link(
 
             raise RoundCaseConflictError("An approval execution is already registered")
 
+        expires_at = (datetime.now(UTC) + timedelta(seconds=ttl_seconds)).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+
         connection.execute(
             """
             UPDATE retention_round_cases
             SET approval_url = ?,
                 approval_execution_id = ?,
                 proposed_discount_percent = ?,
+                approval_expires_at = ?,
                 updated_at = CURRENT_TIMESTAMP
             WHERE case_id = ?
             """,
@@ -367,6 +407,7 @@ def register_round_approval_link(
                 approval_url,
                 approval_execution_id,
                 proposed_discount_percent,
+                expires_at,
                 case_id,
             ),
         )
@@ -413,6 +454,7 @@ def mark_round_dispatch_failed(
             SET status = 'dispatch_failed',
                 approval_url = NULL,
                 approval_execution_id = NULL,
+                approval_expires_at = NULL,
                 updated_at = CURRENT_TIMESTAMP
             WHERE case_id = ?
             """,
@@ -471,6 +513,7 @@ def recover_round_dispatch(
                     approval_url = NULL,
                     approval_execution_id = NULL,
                     proposed_discount_percent = NULL,
+                    approval_expires_at = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE case_id = ?
                 """,

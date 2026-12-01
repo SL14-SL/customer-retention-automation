@@ -2,6 +2,7 @@
 
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
 import pytest
@@ -59,6 +60,19 @@ def register_discount_approval(database, case_id):
 
 def test_build_case_id():
     assert build_case_id("day-030", "synthetic-0121") == "day-030:synthetic-0121"
+
+
+def set_approval_expiration(database, case_id, expires_at):
+    """Set a deterministic expiration timestamp for testing."""
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            UPDATE retention_round_cases
+            SET approval_expires_at = ?
+            WHERE case_id = ?
+            """,
+            (expires_at, case_id),
+        )
 
 
 @pytest.mark.parametrize(
@@ -731,3 +745,205 @@ def test_concurrent_database_initialization(database):
     assert columns.count("proposed_discount_percent") == 1
 
     assert list_round_cases(database) == []
+
+
+def test_approval_registration_stores_expiration(database):
+    case_id = create_discount_case(database)
+
+    before = datetime.now(UTC).replace(microsecond=0)
+
+    register_round_approval_link(
+        database,
+        case_id,
+        "http://localhost:5678/form/test",
+        "execution-123",
+        10.0,
+        ttl_seconds=3600,
+    )
+
+    after = datetime.now(UTC).replace(microsecond=0)
+
+    case = get_round_case(database, case_id)
+
+    expires_at = datetime.strptime(
+        case["approval_expires_at"],
+        "%Y-%m-%d %H:%M:%S",
+    ).replace(tzinfo=UTC)
+
+    assert before + timedelta(hours=1) <= expires_at <= after + timedelta(hours=1)
+
+
+def test_repeated_registration_preserves_expiration(database):
+    case_id = create_discount_case(database)
+
+    register_discount_approval(database, case_id)
+
+    before = get_round_case(database, case_id)
+
+    registered = register_round_approval_link(
+        database,
+        case_id,
+        "http://localhost:5678/form/test",
+        "execution-123",
+        10.0,
+        ttl_seconds=864_000,
+    )
+
+    after = get_round_case(database, case_id)
+
+    assert registered is False
+    assert before == after
+    assert after["approval_expires_at"] is not None
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_expired_approval_cannot_receive_decision(
+    database,
+    decision,
+):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    set_approval_expiration(
+        database,
+        case_id,
+        "2000-01-01 00:00:00",
+    )
+
+    before = get_round_case(database, case_id)
+
+    with pytest.raises(
+        RoundCaseConflictError,
+        match="Approval has expired",
+    ):
+        decide_round_case(
+            database,
+            case_id,
+            decision,
+            "execution-123",
+        )
+
+    assert get_round_case(database, case_id) == before
+
+
+def test_missing_expiration_prevents_decision(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    set_approval_expiration(
+        database,
+        case_id,
+        None,
+    )
+
+    before = get_round_case(database, case_id)
+
+    with pytest.raises(
+        RoundCaseConflictError,
+        match="no registered expiration",
+    ):
+        decide_round_case(
+            database,
+            case_id,
+            "approved",
+            "execution-123",
+        )
+
+    assert get_round_case(database, case_id) == before
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_existing_decision_can_be_repeated_after_expiration(
+    database,
+    decision,
+):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+
+    set_approval_expiration(
+        database,
+        case_id,
+        "2000-01-01 00:00:00",
+    )
+
+    before = get_round_case(database, case_id)
+
+    repeated = decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+
+    assert repeated == before
+    assert repeated["status"] == decision
+
+
+@pytest.mark.parametrize("ttl_seconds", [0, -1])
+def test_registration_rejects_invalid_ttl(
+    database,
+    ttl_seconds,
+):
+    case_id = create_discount_case(database)
+
+    before = get_round_case(database, case_id)
+
+    with pytest.raises(
+        ValueError,
+        match="validity period must be positive",
+    ):
+        register_round_approval_link(
+            database,
+            case_id,
+            "http://localhost:5678/form/test",
+            "execution-123",
+            10.0,
+            ttl_seconds=ttl_seconds,
+        )
+
+    assert get_round_case(database, case_id) == before
+
+
+def test_existing_approval_expiration_migration(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            UPDATE retention_round_cases
+            SET updated_at = '2026-01-01 12:00:00'
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        )
+
+        connection.execute(
+            """
+            ALTER TABLE retention_round_cases
+            DROP COLUMN approval_expires_at
+            """
+        )
+
+    initialize_round_case_database(database)
+
+    case = get_round_case(database, case_id)
+
+    assert case["status"] == "pending"
+    assert case["approval_execution_id"] == "execution-123"
+    assert case["proposed_discount_percent"] == 10.0
+
+    assert case["approval_expires_at"] == "2026-01-04 12:00:00"
+
+    assert case["updated_at"] == "2026-01-01 12:00:00"
+
+    initialize_round_case_database(database)
+
+    assert get_round_case(database, case_id) == case
