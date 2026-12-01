@@ -8,6 +8,7 @@ from customer_retention_automation.api.config import (
 )
 from customer_retention_automation.api.schemas import (
     RoundApprovalLinkRequest,
+    RoundApprovalRecoveryRequest,
     RoundCaseDecisionRequest,
     RoundCaseRequest,
 )
@@ -18,6 +19,7 @@ from customer_retention_automation.retention.round_cases import (
     get_round_case,
     list_round_cases,
     mark_round_dispatch_failed,
+    recover_round_approval,
     recover_round_dispatch,
     register_round_approval_link,
 )
@@ -226,6 +228,41 @@ def recover_retention_round_dispatch(case_id: str) -> dict:
     except RoundCaseConflictError as exc:
         raise HTTPException(
             status_code=409,
+            detail=str(exc),
+        ) from exc
+
+    return {
+        **case,
+        "recovered_now": recovered,
+    }
+
+
+@router.post("/{case_id}/recover-approval")
+def recover_retention_round_approval(
+    case_id: str,
+    payload: RoundApprovalRecoveryRequest,
+) -> dict:
+    """Revoke an expired or manually terminated approval."""
+    try:
+        case, recovered = recover_round_approval(
+            database=churn_simulation_database(),
+            case_id=case_id,
+            expected_execution_id=payload.expected_execution_id,
+            reason=payload.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+    except RoundCaseConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
             detail=str(exc),
         ) from exc
 

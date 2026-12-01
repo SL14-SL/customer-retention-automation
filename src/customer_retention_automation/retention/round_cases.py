@@ -36,6 +36,19 @@ CREATE TABLE IF NOT EXISTS retention_round_cases (
 )
 """
 
+REVOKED_APPROVAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS retention_revoked_approvals (
+    case_id TEXT NOT NULL,
+    approval_execution_id TEXT NOT NULL,
+    reason TEXT NOT NULL
+        CHECK (reason IN ('expired', 'execution_terminated')),
+    revoked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (case_id, approval_execution_id),
+    FOREIGN KEY (case_id)
+        REFERENCES retention_round_cases(case_id)
+)
+"""
+
 
 def _connect(database: Path) -> sqlite3.Connection:
     connection = sqlite3.connect(database, timeout=10)
@@ -55,6 +68,7 @@ def initialize_round_case_database(database: Path) -> None:
     with _connect(database) as connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(SCHEMA)
+        connection.execute(REVOKED_APPROVAL_SCHEMA)
 
         existing_columns = {
             row["name"]
@@ -379,6 +393,19 @@ def register_round_approval_link(
         if case["status"] != "pending":
             raise RoundCaseConflictError("Approval link requires a pending case")
 
+        revoked = connection.execute(
+            """
+            SELECT 1
+            FROM retention_revoked_approvals
+            WHERE case_id = ?
+              AND approval_execution_id = ?
+            """,
+            (case_id, approval_execution_id),
+        ).fetchone()
+
+        if revoked is not None:
+            raise RoundCaseConflictError("Approval execution has been revoked")
+
         if case["approval_execution_id"] is not None:
             if (
                 case["approval_execution_id"] == approval_execution_id
@@ -524,6 +551,130 @@ def recover_round_dispatch(
 
         elif case["status"] != "pending":
             raise RoundCaseConflictError("Case is not eligible for dispatch recovery")
+
+    result = get_round_case(database, case_id)
+
+    if result is None:
+        raise RuntimeError("Recovered case could not be retrieved")
+
+    return result, recovered
+
+
+def recover_round_approval(
+    database: Path,
+    case_id: str,
+    expected_execution_id: str,
+    reason: Literal["expired", "execution_terminated"],
+) -> tuple[dict, bool]:
+    """Revoke a registered approval and allow a new dispatch."""
+    if not expected_execution_id.strip():
+        raise ValueError("Approval execution ID must not be empty")
+
+    if reason not in {"expired", "execution_terminated"}:
+        raise ValueError("Unsupported approval recovery reason")
+
+    initialize_round_case_database(database)
+
+    recovered = False
+
+    with _connect(database) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+
+        case = connection.execute(
+            """
+            SELECT
+                action,
+                status,
+                approval_url,
+                approval_execution_id,
+                approval_expires_at
+            FROM retention_round_cases
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        ).fetchone()
+
+        if case is None:
+            raise LookupError("Retention case not found")
+
+        if case["action"] != "offer_discount":
+            raise RoundCaseConflictError(
+                "Only discount cases support approval recovery"
+            )
+
+        if case["status"] != "pending":
+            raise RoundCaseConflictError("Only pending cases support approval recovery")
+
+        current_execution_id = case["approval_execution_id"]
+
+        if current_execution_id is None:
+            revoked = connection.execute(
+                """
+                SELECT reason
+                FROM retention_revoked_approvals
+                WHERE case_id = ?
+                  AND approval_execution_id = ?
+                """,
+                (case_id, expected_execution_id),
+            ).fetchone()
+
+            if (
+                revoked is None
+                or revoked["reason"] != reason
+                or case["approval_url"] is not None
+            ):
+                raise RoundCaseConflictError(
+                    "No matching approval execution to recover"
+                )
+
+        else:
+            if current_execution_id != expected_execution_id:
+                raise RoundCaseConflictError(
+                    "Approval execution does not match the registered execution"
+                )
+
+            if reason == "expired":
+                expiration = case["approval_expires_at"]
+
+                if expiration is not None:
+                    expires_at = datetime.strptime(
+                        expiration,
+                        "%Y-%m-%d %H:%M:%S",
+                    ).replace(tzinfo=UTC)
+
+                    if datetime.now(UTC) < expires_at:
+                        raise RoundCaseConflictError("Approval has not expired")
+
+            connection.execute(
+                """
+                INSERT INTO retention_revoked_approvals (
+                    case_id,
+                    approval_execution_id,
+                    reason
+                )
+                VALUES (?, ?, ?)
+                """,
+                (
+                    case_id,
+                    expected_execution_id,
+                    reason,
+                ),
+            )
+
+            connection.execute(
+                """
+                UPDATE retention_round_cases
+                SET approval_url = NULL,
+                    approval_execution_id = NULL,
+                    proposed_discount_percent = NULL,
+                    approval_expires_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE case_id = ?
+                """,
+                (case_id,),
+            )
+
+            recovered = True
 
     result = get_round_case(database, case_id)
 

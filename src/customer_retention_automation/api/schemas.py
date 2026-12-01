@@ -26,3 +26,10 @@ class RoundApprovalLinkRequest(BaseModel):
     approval_url: str = Field(min_length=1)
     approval_execution_id: str = Field(min_length=1)
     proposed_discount_percent: float = Field(gt=0, le=100)
+
+
+class RoundApprovalRecoveryRequest(BaseModel):
+    """Recover an expired or manually terminated approval."""
+
+    expected_execution_id: str = Field(min_length=1)
+    reason: Literal["expired", "execution_terminated"]

@@ -828,3 +828,176 @@ def test_api_registration_retry_preserves_expiration(
     after = client.get(f"/retention/round-cases/{case_id}").json()
 
     assert after == before
+
+
+def test_expired_approval_recovery_lifecycle(client):
+    case_id = prepare_pending_discount_case(client)
+    endpoint = f"/retention/round-cases/{case_id}"
+
+    with sqlite3.connect(churn_simulation_database()) as connection:
+        connection.execute(
+            """
+            UPDATE retention_round_cases
+            SET approval_expires_at = '2000-01-01 00:00:00'
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        )
+
+    recovery_payload = {
+        "expected_execution_id": "execution-123",
+        "reason": "expired",
+    }
+
+    response = client.post(
+        f"{endpoint}/recover-approval",
+        json=recovery_payload,
+    )
+
+    assert response.status_code == 200
+
+    recovered = response.json()
+
+    assert recovered["recovered_now"] is True
+    assert recovered["status"] == "pending"
+    assert recovered["approval_execution_id"] is None
+    assert recovered["approval_expires_at"] is None
+
+    response = client.post(
+        f"{endpoint}/recover-approval",
+        json=recovery_payload,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recovered_now"] is False
+
+    response = client.post(
+        f"{endpoint}/approval-link",
+        json={
+            "approval_url": "http://localhost:5679/form/test",
+            "approval_execution_id": "execution-123",
+            "proposed_discount_percent": 10.0,
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Approval execution has been revoked"
+
+    response = client.post(
+        f"{endpoint}/approval-link",
+        json={
+            "approval_url": "http://localhost:5679/form/new",
+            "approval_execution_id": "execution-new",
+            "proposed_discount_percent": 10.0,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["registered_now"] is True
+    assert response.json()["approval_expires_at"]
+
+    before = client.get(endpoint).json()
+
+    response = client.post(
+        f"{endpoint}/recover-approval",
+        json=recovery_payload,
+    )
+
+    assert response.status_code == 409
+
+    response = client.post(
+        f"{endpoint}/decision",
+        json={
+            "status": "approved",
+            "approval_execution_id": "execution-123",
+        },
+    )
+
+    assert response.status_code == 409
+    assert client.get(endpoint).json() == before
+
+    response = client.post(
+        f"{endpoint}/decision",
+        json={
+            "status": "approved",
+            "approval_execution_id": "execution-new",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "approved"
+
+
+def test_active_approval_recovery_returns_conflict(client):
+    case_id = prepare_pending_discount_case(client)
+    endpoint = f"/retention/round-cases/{case_id}"
+
+    before = client.get(endpoint).json()
+
+    response = client.post(
+        f"{endpoint}/recover-approval",
+        json={
+            "expected_execution_id": "execution-123",
+            "reason": "expired",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Approval has not expired"
+
+    assert client.get(endpoint).json() == before
+
+
+def test_completed_case_cannot_recover_approval(client):
+    case_id = prepare_approved_discount_case(client)
+    endpoint = f"/retention/round-cases/{case_id}"
+
+    response = client.post(f"{endpoint}/email-job")
+    assert response.status_code in {200, 201}
+
+    response = client.post(f"{endpoint}/simulate-email")
+    assert response.status_code == 200
+
+    before = client.get(endpoint).json()
+
+    assert before["status"] == "completed"
+
+    response = client.post(
+        f"{endpoint}/recover-approval",
+        json={
+            "expected_execution_id": (before["approval_execution_id"]),
+            "reason": "execution_terminated",
+        },
+    )
+
+    assert response.status_code == 409
+    assert client.get(endpoint).json() == before
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {
+            "expected_execution_id": "",
+            "reason": "expired",
+        },
+        {
+            "expected_execution_id": "execution-123",
+            "reason": "invalid",
+        },
+    ],
+)
+def test_invalid_approval_recovery_request(client, payload):
+    case_id = prepare_pending_discount_case(client)
+    endpoint = f"/retention/round-cases/{case_id}"
+
+    before = client.get(endpoint).json()
+
+    response = client.post(
+        f"{endpoint}/recover-approval",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+    assert client.get(endpoint).json() == before
