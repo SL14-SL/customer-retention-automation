@@ -823,6 +823,7 @@ def test_api_registration_retry_preserves_expiration(
 
     assert response.status_code in {200, 201}
     assert response.json()["registered_now"] is False
+    assert response.json()["approval_expires_at"] == before["approval_expires_at"]
 
     after = client.get(f"/retention/round-cases/{case_id}").json()
 

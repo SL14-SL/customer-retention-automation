@@ -359,3 +359,73 @@ def test_approval_form_requires_explicit_decision():
         "approved",
         "rejected",
     ]
+
+
+def test_approval_wait_uses_backend_expiration():
+    workflow = load_workflow("retention-approval.json")
+    wait = get_recovery_node(workflow, "Wait")
+
+    parameters = wait["parameters"]
+
+    assert parameters["limitWaitTime"] is True
+    assert parameters["limitType"] == "atSpecifiedTime"
+
+    expression = parameters["maxDateAndTime"]
+
+    assert "$json.approval_expires_at" in expression
+    assert ".replace(' ', 'T')" in expression
+    assert "+ 'Z'" in expression
+
+    assert "Approval expires (UTC)" in parameters["formDescription"]
+
+
+def test_approval_wait_requires_valid_decision_before_processing():
+    workflow = load_workflow("retention-approval.json")
+
+    assert get_output_targets(workflow, "Wait") == [
+        ["Decision received?"],
+    ]
+
+    guard = get_recovery_node(
+        workflow,
+        "Decision received?",
+    )
+
+    condition = guard["parameters"]["conditions"]["conditions"][0]
+
+    assert condition["leftValue"] == (
+        "={{ ['approved', 'rejected'].includes($json.decision) }}"
+    )
+
+    assert get_output_targets(
+        workflow,
+        "Decision received?",
+    ) == [
+        ["If"],
+        ["No Valid Decision"],
+    ]
+
+
+def test_missing_approval_decision_has_no_business_side_effects():
+    workflow = load_workflow("retention-approval.json")
+
+    node = get_recovery_node(
+        workflow,
+        "No Valid Decision",
+    )
+
+    assert node["type"] == "n8n-nodes-base.set"
+
+    assert (
+        not workflow["connections"]
+        .get(
+            "No Valid Decision",
+            {},
+        )
+        .get("main")
+    )
+
+    assert get_output_targets(workflow, "If") == [
+        ["Save Approval"],
+        ["Save Rejection"],
+    ]

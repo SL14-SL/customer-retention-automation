@@ -170,9 +170,21 @@ def register_retention_round_approval_link(
             detail=str(exc),
         ) from exc
 
+    case = get_round_case(
+        churn_simulation_database(),
+        case_id,
+    )
+
+    if case is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Retention case could not be retrieved",
+        )
+
     return {
         "case_id": case_id,
         "registered_now": created,
+        "approval_expires_at": case["approval_expires_at"],
     }
 
 
