@@ -482,6 +482,77 @@ docker compose -p retention-e2e-check \
 environment's volumes and data. It does not remove the main
 demo's volumes.
 
+## Acceptance Checks
+
+The project includes a reusable, read-only acceptance CLI for
+verifying installation readiness, workflow processing, approval
+consistency, and idempotency.
+
+### Usage
+
+Install the development dependencies and load the API configuration:
+
+```bash
+uv sync --locked --dev
+
+set -a
+source .env
+set +a
+```
+
+The following commands target the isolated E2E environment.
+Omit `--e2e` to verify the main demo.
+
+| Command | Purpose |
+|---|---|
+| `preflight` | Verify service availability, authentication, and evaluation data |
+| `round` | Verify processed cases against customer evaluations |
+| `approval` | Verify approval states and simulated email consistency |
+| `snapshot` | Capture record counts and SHA-256 fingerprints |
+| `compare` | Detect changes against a previously captured state |
+
+Example:
+
+```bash
+uv run python scripts/check_acceptance.py --e2e preflight
+
+uv run python scripts/check_acceptance.py --e2e round --round day-000
+
+uv run python scripts/check_acceptance.py --e2e approval
+```
+
+### Idempotency Verification
+
+Capture the current state:
+
+```bash
+uv run python scripts/check_acceptance.py --e2e snapshot
+```
+
+Execute the same workflow again and compare the resulting state:
+
+```bash
+uv run python scripts/check_acceptance.py --e2e compare
+```
+
+Snapshots contain only record counts, metadata, and SHA-256
+fingerprints, not raw customer records, email content, or credentials.
+
+The CLI reports individual PASS/FAIL results and returns a non-zero
+exit code if a check fails.
+
+Run checks after workflow execution has completed, without concurrent
+workflow processing or approval decisions.
+
+### Automated Tests
+
+The acceptance CLI is covered by 64 automated tests using mocked
+HTTP responses. No running Docker services are required.
+
+```bash
+uv run pytest tests/test_acceptance.py -q
+```
+
 ## Data and Persistence
 
 Two separate Docker volumes persist application data:
