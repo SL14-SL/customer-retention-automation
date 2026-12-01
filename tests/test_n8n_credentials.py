@@ -31,9 +31,49 @@ def test_credential_has_expected_structure():
     }
 
 
-def test_empty_api_key_is_rejected():
+@pytest.mark.parametrize(
+    "api_key",
+    [
+        "",
+        " ",
+        "   ",
+        "\t",
+        "\n",
+    ],
+)
+def test_empty_api_key_is_rejected(api_key):
     with pytest.raises(ValueError, match="must not be empty"):
-        build_credential("")
+        build_credential(api_key)
+
+
+@pytest.mark.parametrize(
+    "api_key",
+    [
+        " test-secret",
+        "test-secret ",
+        "\ttest-secret",
+        "test-secret\n",
+    ],
+)
+def test_api_key_with_surrounding_whitespace_is_rejected(api_key):
+    with pytest.raises(ValueError, match="surrounding whitespace"):
+        build_credential(api_key)
+
+
+@pytest.mark.parametrize(
+    "api_key",
+    [
+        "your-generated-secret",
+        "change-me",
+        "changeme",
+        "replace-me",
+        "CHANGE-ME",
+        "Replace-Me",
+    ],
+)
+def test_placeholder_api_key_is_rejected(api_key):
+    with pytest.raises(ValueError, match="placeholder value"):
+        build_credential(api_key)
 
 
 def test_missing_environment_variable_is_rejected(
@@ -45,8 +85,37 @@ def test_missing_environment_variable_is_rejected(
     with pytest.raises(SystemExit) as exc:
         main()
 
+    captured = capsys.readouterr()
+
     assert exc.value.code == 1
-    assert "not configured" in capsys.readouterr().err
+    assert "must not be empty" in captured.err
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize(
+    "api_key",
+    [
+        "",
+        "   ",
+        "change-me",
+        " test-secret",
+    ],
+)
+def test_invalid_environment_variable_produces_no_payload(
+    monkeypatch,
+    capsys,
+    api_key,
+):
+    monkeypatch.setenv("RETENTION_API_KEY", api_key)
+
+    with pytest.raises(SystemExit) as exc:
+        main()
+
+    captured = capsys.readouterr()
+
+    assert exc.value.code == 1
+    assert "RETENTION_API_KEY" in captured.err
+    assert captured.out == ""
 
 
 def test_generator_uses_environment_variable(

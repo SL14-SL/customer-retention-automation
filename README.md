@@ -98,9 +98,13 @@ The workflow processes evaluated customers, routes them to the appropriate reten
 
 - Docker and Docker Compose
 - Git
+- Bash
+- Python 3
 - A web browser
 
-Python and uv are only required for running scripts or tests directly on the host machine.
+Python 3 and Bash are required for the installation helper. uv is only required for local development, automated tests, and the approval simulation script.
+
+On Windows, running the installation commands through WSL is recommended.
 
 ### 1. Clone the repository
 
@@ -111,30 +115,40 @@ cd customer-retention-automation
 
 ### 2. Configure API authentication
 
-The Docker Compose deployment uses API-key authentication to protect all retention and simulation data endpoints. The health endpoint remains publicly accessible.
+The Docker Compose deployment uses API-key authentication to protect
+all retention and simulation data endpoints. The health endpoint
+remains publicly accessible.
 
-Generate a random API key:
-
-```bash
-docker run --rm python:3.12.9-slim \
-  python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-Alternatively, if Python and uv are installed locally:
+Create a local configuration file:
 
 ```bash
-uv run python -c "import secrets; print(secrets.token_urlsafe(32))"
+cp -n .env.example .env
+chmod 600 .env
 ```
 
-Create a `.env` file in the project root:
+Generate a strong random API key:
 
-```dotenv
-RETENTION_API_KEY=your-generated-secret
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Replace `your-generated-secret` with the generated value.
+Open `.env` and set `RETENTION_API_KEY` to the generated value.
 
-The `.env` file is excluded from version control.
+The available configuration settings are:
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `RETENTION_API_KEY` | Yes | None | Shared API authentication key |
+| `RETENTION_APPROVAL_TTL_SECONDS` | No | `259200` | Approval validity period in seconds (72 hours) |
+
+The API key must not be empty or use a known placeholder value.
+The approval validity period must be a positive integer.
+
+The `.env` file is excluded from version control and Docker build
+contexts. Keep the generated API key private.
+
+Use the same configuration when starting the application and
+provisioning the n8n credential.
 
 ### 3. Start the application
 
@@ -166,42 +180,72 @@ The API should report a healthy status.
 
 ### 4. Set up n8n
 
-Open http://localhost:5679 and complete the initial n8n owner-account setup.
+Open http://localhost:5679 and complete the initial n8n
+owner-account setup.
 
-Once the account has been created, initialize the API credential and import both workflows:
+Once the account has been created, initialize the API credential
+and import both workflows:
 
 ```bash
-bash scripts/setup_n8n.sh --provision-credential
+bash scripts/setup_n8n.sh --provision-credential --overwrite
 ```
 
 The setup script:
 
-1. Temporarily stops the n8n service.
-2. Reads the API key from the local `.env` file.
-3. Creates and imports the `Retention API` Header Auth credential.
-4. Imports both workflow definitions from `n8n/workflows/`.
-5. Restarts n8n.
+1. Validates the Docker installation and local configuration.
+2. Checks the API key and approval validity period.
+3. Verifies that the API and n8n services are running.
+4. Verifies connectivity and authentication against the running API.
+5. Temporarily stops n8n.
+6. Imports the Retention API Header Auth credential.
+7. Imports both workflow definitions.
+8. Restarts n8n.
 
-The HTTP Request nodes automatically reference the imported credential.
+Invalid configuration or failed API authentication prevents the
+import from starting.
 
-The exported workflow IDs, subworkflow references, and credential IDs are aligned. No manual workflow or credential configuration is required after a successful fresh installation.
+If an import fails after n8n has been stopped, the script attempts
+to restart n8n before exiting.
 
 Open n8n and verify that the following workflows are available:
 
-- `Customer Retention Automation`
-- `Retention Approval`
+- Customer Retention Automation
+- Retention Approval
 
-The credential and workflows persist in the n8n Docker volume across container restarts.
+The exported workflow IDs, subworkflow references, and credential
+IDs are aligned. No manual workflow or credential configuration
+is required after a successful fresh installation.
 
-**Note:** The import is intended for initial setup. Reimporting workflows or credentials may overwrite existing definitions or credentials with matching IDs.
+#### Import safety
 
-For subsequent application starts, the normal command is sufficient:
+The `--overwrite` flag explicitly confirms that workflows with
+matching IDs may be overwritten.
+
+When `--provision-credential` is used, an existing credential with
+the same ID may also be overwritten.
+
+Back up customized workflows and persistent data before reimporting.
+The import is not transactional and does not automatically restore
+previous workflow definitions if an import fails.
+
+#### Subsequent starts
+
+The credential and workflows persist in the n8n Docker volume.
+
+For subsequent application starts, use:
 
 ```bash
 docker compose up -d
 ```
 
-There is no need to repeat the n8n import after every restart.
+There is no need to repeat the import after every restart.
+
+To deliberately reimport the workflow definitions without replacing
+the existing credential:
+
+```bash
+bash scripts/setup_n8n.sh --overwrite
+```
 
 ## Running the Demo
 
@@ -325,7 +369,13 @@ Additional endpoints manage discount approvals, decisions, email creation, simul
 Example:
 
 ```bash
-curl http://localhost:8001/retention/churn-simulation/overview
+set -a
+source .env
+set +a
+
+curl \
+  -H "X-API-Key: ${RETENTION_API_KEY}" \
+  http://localhost:8001/retention/churn-simulation/overview
 ```
 
 ## Local Development
@@ -358,9 +408,11 @@ Tests use isolated temporary SQLite databases and do not modify the running Dock
 
 ## Isolated End-to-End Testing
 
-A separate Docker Compose configuration allows testing a fresh installation without affecting the main demo.
+A separate Docker Compose configuration allows testing a fresh
+installation without affecting the main demo.
 
-Start an isolated environment:
+Complete the environment configuration described in the Quick Start
+before starting the isolated environment.
 
 ```bash
 docker compose -p retention-e2e-check \
@@ -377,23 +429,47 @@ The isolated environment uses separate Docker volumes and ports:
 | Streamlit | http://localhost:8505 |
 | n8n | http://localhost:5680 |
 
-After creating the n8n owner account, stop n8n and import the workflows:
+Open http://localhost:5680 and create the initial n8n owner account.
+
+Provision the API credential and import both workflows:
+
+```bash
+bash scripts/setup_n8n.sh \
+  --e2e \
+  --provision-credential \
+  --overwrite
+```
+
+Open the imported workflows in n8n and execute the `day-000`
+simulation round.
+
+Verify that:
+
+- The main workflow completes successfully.
+- Retention cases appear in the dashboard.
+- Discount proposals initiate approval executions.
+- Approved offers generate simulated email jobs.
+- Repeated workflow execution does not create duplicate cases
+  or email jobs.
+
+To reimport workflows without replacing the credential:
+
+```bash
+bash scripts/setup_n8n.sh --e2e --overwrite
+```
+
+To stop and remove the isolated containers while preserving their
+persistent data:
 
 ```bash
 docker compose -p retention-e2e-check \
-  -f compose.yaml -f compose.e2e.yaml stop n8n
-
-docker compose -p retention-e2e-check \
-  -f compose.yaml -f compose.e2e.yaml \
-  --profile setup run --rm --no-deps n8n-import
-
-docker compose -p retention-e2e-check \
-  -f compose.yaml -f compose.e2e.yaml start n8n
+  -f compose.yaml \
+  -f compose.e2e.yaml \
+  down
 ```
 
-Open the imported workflows in n8n and execute the `day-000` simulation. Verify that discount approvals are processed and reflected in the Streamlit dashboard.
-
-Remove only the isolated test environment:
+To completely remove the isolated test environment, including
+its persistent data:
 
 ```bash
 docker compose -p retention-e2e-check \
@@ -402,7 +478,9 @@ docker compose -p retention-e2e-check \
   down -v
 ```
 
-**Warning:** This removes the test environment's volumes and data. It does not remove the main demo's volumes.
+**Warning:** The `-v` option permanently removes the isolated
+environment's volumes and data. It does not remove the main
+demo's volumes.
 
 ## Data and Persistence
 

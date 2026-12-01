@@ -8,11 +8,31 @@ CREDENTIAL_ID = "1OoEC812MPns7ct1"
 CREDENTIAL_NAME = "Retention API"
 CREDENTIAL_TYPE = "httpHeaderAuth"
 
+INVALID_API_KEYS = frozenset(
+    {
+        "your-generated-secret",
+        "change-me",
+        "changeme",
+        "replace-me",
+    }
+)
+
+
+def validate_api_key(api_key: str) -> None:
+    """Reject missing or obviously invalid API keys."""
+    if not api_key or not api_key.strip():
+        raise ValueError("RETENTION_API_KEY must not be empty")
+
+    if api_key != api_key.strip():
+        raise ValueError("RETENTION_API_KEY must not contain surrounding whitespace")
+
+    if api_key.lower() in INVALID_API_KEYS:
+        raise ValueError("RETENTION_API_KEY must not use a placeholder value")
+
 
 def build_credential(api_key: str) -> dict:
     """Build a Header Auth credential with the expected workflow ID."""
-    if not api_key:
-        raise ValueError("RETENTION_API_KEY must not be empty")
+    validate_api_key(api_key)
 
     return {
         "id": CREDENTIAL_ID,
@@ -27,16 +47,15 @@ def build_credential(api_key: str) -> dict:
 
 def main() -> None:
     """Write the credential payload for the n8n CLI."""
-    api_key = os.getenv("RETENTION_API_KEY")
+    api_key = os.getenv("RETENTION_API_KEY", "")
 
-    if not api_key:
-        print(
-            "RETENTION_API_KEY is not configured",
-            file=sys.stderr,
-        )
-        raise SystemExit(1)
+    try:
+        credential = build_credential(api_key)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1) from None
 
-    print(json.dumps([build_credential(api_key)]))
+    print(json.dumps([credential]))
 
 
 if __name__ == "__main__":
