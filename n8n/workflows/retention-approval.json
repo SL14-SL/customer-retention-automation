@@ -80,7 +80,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{\n  {\n    status: \"approved\",\n    approval_execution_id: String($execution.id)\n  }\n}}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -95,7 +97,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -106,7 +112,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{\n  {\n    status: \"rejected\",\n    approval_execution_id: String($execution.id)\n  }\n}}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -121,7 +129,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -180,7 +192,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{\n  {\n    approval_url: $('Prepare Approval Link').first().json.approval_url,\n    approval_execution_id: String($execution.id),\n    proposed_discount_percent: $('Prepare Approval Link').first().json.proposed_discount_percent\n  }\n}}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -195,7 +209,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -203,7 +221,9 @@
         "url": "={{\n  'http://api:8000/retention/round-cases/'\n  + $json.case_id\n  + '/email-job'\n}}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -218,7 +238,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -226,7 +250,9 @@
         "url": "={{\n  'http://api:8000/retention/round-cases/'\n  + $json.case_id\n  + '/simulate-email'\n}}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -241,7 +267,11 @@
           "id": "1OoEC812MPns7ct1",
           "name": "Retention API"
         }
-      }
+      },
+      "retryOnFail": true,
+      "onError": "stopWorkflow",
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     }
   ],
   "pinData": {},

@@ -246,3 +246,91 @@ def test_recovery_workflow_connections_reference_existing_nodes(
             for output in outputs:
                 for connection in output:
                     assert connection["node"] in names
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "customer-retention-automation.json",
+        "retention-approval.json",
+    ],
+)
+def test_http_nodes_have_explicit_timeouts(filename):
+    path = Path(__file__).resolve().parents[1] / "n8n" / "workflows" / filename
+
+    workflow = json.loads(path.read_text(encoding="utf-8"))
+
+    http_nodes = [
+        node
+        for node in workflow["nodes"]
+        if node["type"] == "n8n-nodes-base.httpRequest"
+    ]
+
+    assert http_nodes
+
+    for node in http_nodes:
+        assert node["parameters"]["options"]["timeout"] == 15_000, node["name"]
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "customer-retention-automation.json",
+        "retention-approval.json",
+    ],
+)
+def test_http_nodes_have_controlled_retry_policy(filename):
+    path = Path(__file__).resolve().parents[1] / "n8n" / "workflows" / filename
+
+    workflow = json.loads(path.read_text(encoding="utf-8"))
+
+    http_nodes = [
+        node
+        for node in workflow["nodes"]
+        if node["type"] == "n8n-nodes-base.httpRequest"
+    ]
+
+    assert http_nodes
+
+    for node in http_nodes:
+        if node["name"] == "Mark Dispatch Failed":
+            assert node["retryOnFail"] is False
+            continue
+
+        assert node["retryOnFail"] is True, node["name"]
+        assert node["maxTries"] == 3, node["name"]
+        assert node["waitBetweenTries"] == 2_000, node["name"]
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "customer-retention-automation.json",
+        "retention-approval.json",
+    ],
+)
+def test_http_nodes_stop_on_unhandled_errors(filename):
+    path = Path(__file__).resolve().parents[1] / "n8n" / "workflows" / filename
+
+    workflow = json.loads(path.read_text(encoding="utf-8"))
+
+    for node in workflow["nodes"]:
+        if node["type"] != "n8n-nodes-base.httpRequest":
+            continue
+
+        assert node["onError"] == "stopWorkflow", node["name"]
+        assert not node.get("continueOnFail", False), node["name"]
+
+
+def test_approval_subworkflow_has_no_automatic_retry(
+    recovery_workflow,
+):
+    node = get_recovery_node(
+        recovery_workflow,
+        "Start Retention Approval",
+    )
+
+    assert node.get("retryOnFail", False) is False
+    assert node["onError"] == "continueErrorOutput"
+
+    assert node["parameters"]["options"]["waitForSubWorkflow"] is False
