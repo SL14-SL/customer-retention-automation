@@ -24,14 +24,10 @@ def validate_api_key(api_key: str) -> None:
         raise ValueError("RETENTION_API_KEY must not be empty")
 
     if api_key != api_key.strip():
-        raise ValueError(
-            "RETENTION_API_KEY must not contain surrounding whitespace"
-        )
+        raise ValueError("RETENTION_API_KEY must not contain surrounding whitespace")
 
     if api_key.lower() in INVALID_API_KEYS:
-        raise ValueError(
-            "RETENTION_API_KEY must not use a placeholder value"
-        )
+        raise ValueError("RETENTION_API_KEY must not use a placeholder value")
 
 
 def build_credential(api_key: str) -> dict:
