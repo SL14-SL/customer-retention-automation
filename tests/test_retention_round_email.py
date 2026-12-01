@@ -1,5 +1,8 @@
 """Tests for round-specific simulated email delivery."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 
 from customer_retention_automation.retention.round_cases import (
@@ -280,3 +283,66 @@ def test_completed_discount_rejects_wrong_execution(database):
             "approved",
             "execution-wrong",
         )
+
+
+def test_concurrent_email_job_creation_creates_one_job(database):
+    case_id = "day-030:synthetic-0121"
+
+    workers = 4
+    barrier = Barrier(workers)
+
+    def create_job():
+        barrier.wait(timeout=10)
+
+        return create_round_email_job(database, case_id)
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(create_job) for _ in range(workers)]
+
+        results = [future.result(timeout=30) for future in futures]
+
+    created_flags = [created for _, created in results]
+
+    assert created_flags.count(True) == 1
+    assert created_flags.count(False) == workers - 1
+
+    jobs = [job for job, _ in results]
+
+    assert all(job == jobs[0] for job in jobs)
+    assert len(list_round_email_jobs(database)) == 1
+
+
+def test_concurrent_email_simulation_completes_only_once(database):
+    case_id = "day-030:synthetic-0121"
+
+    create_round_email_job(database, case_id)
+
+    workers = 4
+    barrier = Barrier(workers)
+
+    def simulate():
+        barrier.wait(timeout=10)
+
+        return simulate_round_email(database, case_id)
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(simulate) for _ in range(workers)]
+
+        results = [future.result(timeout=30) for future in futures]
+
+    simulated_flags = [simulated for _, simulated in results]
+
+    assert simulated_flags.count(True) == 1
+    assert simulated_flags.count(False) == workers - 1
+
+    jobs = [job for job, _ in results]
+
+    assert all(job == jobs[0] for job in jobs)
+    assert jobs[0]["status"] == "simulated"
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert case["status"] == "completed"
+
+    assert len(list_round_email_jobs(database)) == 1

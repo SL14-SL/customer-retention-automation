@@ -78,6 +78,9 @@ def test_workflow_exports_reference_expected_credential():
             "Create Contact Email",
             "Simulate Contact Email",
             "Record No Action",
+            "Recover Failed Dispatch",
+            "Resume Discount Email Job",
+            "Resume Discount Email Simulation",
         },
         "retention-approval.json": {
             "Save Approval",

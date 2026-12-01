@@ -1,6 +1,8 @@
 """Tests for round-specific retention cases."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
@@ -10,8 +12,10 @@ from customer_retention_automation.retention.round_cases import (
     create_round_case,
     decide_round_case,
     get_round_case,
+    initialize_round_case_database,
     list_round_cases,
     mark_round_dispatch_failed,
+    recover_round_dispatch,
     register_round_approval_link,
 )
 from customer_retention_automation.simulation.evaluations import (
@@ -445,3 +449,285 @@ def test_rejected_decision_cannot_be_changed(database):
 
     assert case is not None
     assert case["status"] == "rejected"
+
+
+def test_recover_failed_dispatch(database):
+    case_id = create_discount_case(database)
+
+    mark_round_dispatch_failed(database, case_id)
+
+    case, recovered = recover_round_dispatch(database, case_id)
+
+    assert recovered is True
+    assert case["status"] == "pending"
+    assert case["approval_execution_id"] is None
+    assert case["proposed_discount_percent"] is None
+
+    assert len(list_round_cases(database)) == 1
+
+
+def test_dispatch_recovery_is_idempotent(database):
+    case_id = create_discount_case(database)
+
+    mark_round_dispatch_failed(database, case_id)
+
+    first, first_recovered = recover_round_dispatch(
+        database,
+        case_id,
+    )
+    second, second_recovered = recover_round_dispatch(
+        database,
+        case_id,
+    )
+
+    assert first_recovered is True
+    assert second_recovered is False
+    assert first == second
+
+
+def test_pending_case_does_not_require_recovery(database):
+    case_id = create_discount_case(database)
+
+    before = get_round_case(database, case_id)
+
+    case, recovered = recover_round_dispatch(database, case_id)
+
+    assert recovered is False
+    assert case == before
+
+
+def test_recovered_case_can_register_new_approval(database):
+    case_id = create_discount_case(database)
+
+    mark_round_dispatch_failed(database, case_id)
+    recover_round_dispatch(database, case_id)
+
+    registered = register_round_approval_link(
+        database,
+        case_id,
+        "http://localhost:5678/form/recovered",
+        "execution-recovered",
+        10.0,
+    )
+
+    assert registered is True
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert case["status"] == "pending"
+    assert case["approval_execution_id"] == "execution-recovered"
+
+    decided = decide_round_case(
+        database,
+        case_id,
+        "approved",
+        "execution-recovered",
+    )
+
+    assert decided["status"] == "approved"
+
+
+def test_registered_approval_cannot_be_recovered(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    before = get_round_case(database, case_id)
+
+    with pytest.raises(
+        RoundCaseConflictError,
+        match="already registered",
+    ):
+        recover_round_dispatch(database, case_id)
+
+    assert get_round_case(database, case_id) == before
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_decided_case_cannot_be_recovered(database, decision):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+
+    before = get_round_case(database, case_id)
+
+    with pytest.raises(RoundCaseConflictError):
+        recover_round_dispatch(database, case_id)
+
+    assert get_round_case(database, case_id) == before
+
+
+@pytest.mark.parametrize(
+    ("round_id", "action"),
+    [
+        ("day-030", "send_email"),
+        ("day-060", "no_action"),
+    ],
+)
+def test_non_discount_case_cannot_be_recovered(
+    database,
+    round_id,
+    action,
+):
+    create_round_case(
+        database,
+        round_id,
+        "synthetic-0121",
+        action,
+    )
+
+    case_id = f"{round_id}:synthetic-0121"
+
+    before = get_round_case(database, case_id)
+
+    with pytest.raises(RoundCaseConflictError):
+        recover_round_dispatch(database, case_id)
+
+    assert get_round_case(database, case_id) == before
+
+
+def test_missing_case_cannot_be_recovered(database):
+    with pytest.raises(LookupError):
+        recover_round_dispatch(database, "missing")
+
+
+def test_concurrent_case_creation_creates_only_one_case(database):
+    workers = 4
+    barrier = Barrier(workers)
+
+    def create_case():
+        barrier.wait(timeout=10)
+
+        return create_round_case(
+            database,
+            "day-000",
+            "synthetic-0121",
+            "offer_discount",
+        )
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(create_case) for _ in range(workers)]
+
+        results = [future.result(timeout=30) for future in futures]
+
+    assert results.count(True) == 1
+    assert results.count(False) == workers - 1
+    assert len(list_round_cases(database)) == 1
+
+
+def test_concurrent_approval_registration_has_one_winner(database):
+    case_id = create_discount_case(database)
+
+    workers = 4
+    barrier = Barrier(workers)
+
+    def register_approval(index):
+        execution_id = f"execution-{index}"
+
+        barrier.wait(timeout=10)
+
+        try:
+            created = register_round_approval_link(
+                database,
+                case_id,
+                f"http://localhost:5678/form/{index}",
+                execution_id,
+                10.0,
+            )
+        except RoundCaseConflictError:
+            return None
+
+        assert created is True
+
+        return execution_id
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [
+            executor.submit(register_approval, index) for index in range(workers)
+        ]
+
+        results = [future.result(timeout=30) for future in futures]
+
+    winners = [result for result in results if result is not None]
+
+    assert len(winners) == 1
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert case["status"] == "pending"
+    assert case["approval_execution_id"] == winners[0]
+
+
+def test_concurrent_conflicting_decisions_have_one_winner(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    barrier = Barrier(2)
+
+    def apply_decision(decision):
+        barrier.wait(timeout=10)
+
+        try:
+            result = decide_round_case(
+                database,
+                case_id,
+                decision,
+                "execution-123",
+            )
+        except RoundCaseConflictError:
+            return None
+
+        return result["status"]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        approved = executor.submit(apply_decision, "approved")
+        rejected = executor.submit(apply_decision, "rejected")
+
+        results = [
+            approved.result(timeout=30),
+            rejected.result(timeout=30),
+        ]
+
+    winners = [result for result in results if result is not None]
+
+    assert len(winners) == 1
+    assert winners[0] in {"approved", "rejected"}
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert case["status"] == winners[0]
+
+
+def test_concurrent_database_initialization(database):
+    workers = 8
+    barrier = Barrier(workers)
+
+    def initialize():
+        barrier.wait(timeout=10)
+        initialize_round_case_database(database)
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(initialize) for _ in range(workers)]
+
+        for future in futures:
+            future.result(timeout=30)
+
+    with sqlite3.connect(database) as connection:
+        columns = [
+            row[1]
+            for row in connection.execute("PRAGMA table_info(retention_round_cases)")
+        ]
+
+    assert columns.count("approval_url") == 1
+    assert columns.count("approval_execution_id") == 1
+    assert columns.count("proposed_discount_percent") == 1
+
+    assert list_round_cases(database) == []

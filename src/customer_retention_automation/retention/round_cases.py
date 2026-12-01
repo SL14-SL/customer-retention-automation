@@ -52,6 +52,7 @@ def initialize_round_case_database(database: Path) -> None:
     initialize_evaluation_database(database)
 
     with _connect(database) as connection:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute(SCHEMA)
 
         existing_columns = {
@@ -421,3 +422,69 @@ def mark_round_dispatch_failed(
     result = get_round_case(database, case_id)
     assert result is not None
     return result
+
+
+def recover_round_dispatch(
+    database: Path,
+    case_id: str,
+) -> tuple[dict, bool]:
+    """Reset a failed discount dispatch for controlled recovery."""
+    initialize_round_case_database(database)
+
+    recovered = False
+
+    with _connect(database) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+
+        case = connection.execute(
+            """
+            SELECT
+                action,
+                status,
+                approval_url,
+                approval_execution_id
+            FROM retention_round_cases
+            WHERE case_id = ?
+            """,
+            (case_id,),
+        ).fetchone()
+
+        if case is None:
+            raise LookupError("Retention case not found")
+
+        if case["action"] != "offer_discount":
+            raise RoundCaseConflictError(
+                "Only discount cases support dispatch recovery"
+            )
+
+        if (
+            case["approval_execution_id"] is not None
+            or case["approval_url"] is not None
+        ):
+            raise RoundCaseConflictError("An approval execution is already registered")
+
+        if case["status"] == "dispatch_failed":
+            connection.execute(
+                """
+                UPDATE retention_round_cases
+                SET status = 'pending',
+                    approval_url = NULL,
+                    approval_execution_id = NULL,
+                    proposed_discount_percent = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE case_id = ?
+                """,
+                (case_id,),
+            )
+
+            recovered = True
+
+        elif case["status"] != "pending":
+            raise RoundCaseConflictError("Case is not eligible for dispatch recovery")
+
+    result = get_round_case(database, case_id)
+
+    if result is None:
+        raise RuntimeError("Recovered case could not be retrieved")
+
+    return result, recovered

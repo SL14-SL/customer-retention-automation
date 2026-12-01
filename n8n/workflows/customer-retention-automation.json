@@ -212,19 +212,19 @@
                 },
                 "conditions": [
                   {
-                    "leftValue": "={{ $json.statusCode }}",
-                    "rightValue": 201,
+                    "leftValue": "={{ (() => {\n    const code = $json.statusCode;\n    const c = $json.body;\n\n    if (![200, 201].includes(code) || !c?.case_id\n        || c.action !== 'offer_discount') {\n        return 'error';\n    }\n\n    if (['completed', 'rejected'].includes(c.status)) {\n        return 'skip';\n    }\n\n    if (c.status === 'approved') {\n        return 'email';\n    }\n\n    if (c.status === 'dispatch_failed'\n        && !c.approval_execution_id) {\n        return 'recover';\n    }\n\n    if (c.status === 'pending') {\n        return c.approval_execution_id ? 'skip' : 'dispatch';\n    }\n\n    return 'error';\n})() }}",
+                    "rightValue": "dispatch",
                     "operator": {
-                      "type": "number",
+                      "type": "string",
                       "operation": "equals"
                     },
-                    "id": "afd4717b-45a2-4eaa-a736-1dc9bb943694"
+                    "id": "655a1afd-97ec-4601-b5dc-84fe28fc6cb1"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "Created"
+              "outputKey": "Start Approval"
             },
             {
               "conditions": {
@@ -236,19 +236,67 @@
                 },
                 "conditions": [
                   {
-                    "id": "27abc38f-e5a5-4077-8ba2-cfa06a673b73",
-                    "leftValue": "={{ $json.statusCode }}",
-                    "rightValue": 409,
+                    "leftValue": "={{ (() => {\n    const code = $json.statusCode;\n    const c = $json.body;\n\n    if (![200, 201].includes(code) || !c?.case_id\n        || c.action !== 'offer_discount') {\n        return 'error';\n    }\n\n    if (['completed', 'rejected'].includes(c.status)) {\n        return 'skip';\n    }\n\n    if (c.status === 'approved') {\n        return 'email';\n    }\n\n    if (c.status === 'dispatch_failed'\n        && !c.approval_execution_id) {\n        return 'recover';\n    }\n\n    if (c.status === 'pending') {\n        return c.approval_execution_id ? 'skip' : 'dispatch';\n    }\n\n    return 'error';\n})() }}",
+                    "rightValue": "recover",
                     "operator": {
-                      "type": "number",
+                      "type": "string",
                       "operation": "equals"
-                    }
+                    },
+                    "id": "17a8e2b5-f662-47ba-9412-27d4744542df"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "Duplicate"
+              "outputKey": "Recover Dispatch"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ (() => {\n    const code = $json.statusCode;\n    const c = $json.body;\n\n    if (![200, 201].includes(code) || !c?.case_id\n        || c.action !== 'offer_discount') {\n        return 'error';\n    }\n\n    if (['completed', 'rejected'].includes(c.status)) {\n        return 'skip';\n    }\n\n    if (c.status === 'approved') {\n        return 'email';\n    }\n\n    if (c.status === 'dispatch_failed'\n        && !c.approval_execution_id) {\n        return 'recover';\n    }\n\n    if (c.status === 'pending') {\n        return c.approval_execution_id ? 'skip' : 'dispatch';\n    }\n\n    return 'error';\n})() }}",
+                    "rightValue": "email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a4acb636-712a-4b8c-983b-3134d16ecdab"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Resume Email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ (() => {\n    const code = $json.statusCode;\n    const c = $json.body;\n\n    if (![200, 201].includes(code) || !c?.case_id\n        || c.action !== 'offer_discount') {\n        return 'error';\n    }\n\n    if (['completed', 'rejected'].includes(c.status)) {\n        return 'skip';\n    }\n\n    if (c.status === 'approved') {\n        return 'email';\n    }\n\n    if (c.status === 'dispatch_failed'\n        && !c.approval_execution_id) {\n        return 'recover';\n    }\n\n    if (c.status === 'pending') {\n        return c.approval_execution_id ? 'skip' : 'dispatch';\n    }\n\n    return 'error';\n})() }}",
+                    "rightValue": "skip",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f5a951de-a9ab-4e43-81a1-4a2c2e0795b8"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Skip Case"
             }
           ]
         },
@@ -268,7 +316,7 @@
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "=={{\n  {\n    case_id: $('Discount Proposal').item.json.case_id,\n    customer_id: $('Discount Proposal').item.json.customer_id,\n    http_status: $json.statusCode,\n    result: \"skipped\",\n    reason: \"Retention case already exists\"\n  }\n}}",
+        "jsonOutput": "={{\n  {\n    case_id: $json.body.case_id,\n    customer_id: $json.body.customer_id,\n    status: $json.body.status,\n    approval_execution_id: $json.body.approval_execution_id,\n    result: \"skipped\",\n    reason: $json.body.status === \"pending\"\n      ? \"Approval already registered\"\n      : \"Case already processed\"\n  }\n}}",
         "options": {}
       },
       "type": "n8n-nodes-base.set",
@@ -379,7 +427,7 @@
     },
     {
       "parameters": {
-        "errorMessage": "={{ 'Unexpected response from retention API: HTTP ' + $json.statusCode + ' - ' + JSON.stringify($json.body) }}"
+        "errorMessage": "={{ 'Unexpected discount case response: HTTP ' + $json.statusCode + ', status: ' + ($json.body?.status ?? 'unknown') }}"
       },
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
@@ -552,19 +600,19 @@
                 },
                 "conditions": [
                   {
-                    "leftValue": "={{ $json.statusCode }}",
-                    "rightValue": 201,
+                    "leftValue": "={{ (() => {\n    const code = $json.statusCode;\n    const c = $json.body;\n\n    if (![200, 201].includes(code) || !c?.case_id\n        || c.action !== 'send_email') {\n        return 'error';\n    }\n\n    if (c.status === 'pending') {\n        return 'email';\n    }\n\n    if (c.status === 'completed') {\n        return 'skip';\n    }\n\n    return 'error';\n})() }}",
+                    "rightValue": "email",
                     "operator": {
-                      "type": "number",
+                      "type": "string",
                       "operation": "equals"
                     },
-                    "id": "f2d1f9e8-ca32-4095-adca-0621c251d5e7"
+                    "id": "713d51c5-c0a9-4039-8902-3eb31cd39b2b"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "Created"
+              "outputKey": "Process Email"
             },
             {
               "conditions": {
@@ -576,19 +624,19 @@
                 },
                 "conditions": [
                   {
-                    "id": "63c0593c-0fff-420d-9858-aef6c4e3d1b0",
-                    "leftValue": "={{ $json.statusCode }}",
-                    "rightValue": 409,
+                    "leftValue": "={{ (() => {\n    const code = $json.statusCode;\n    const c = $json.body;\n\n    if (![200, 201].includes(code) || !c?.case_id\n        || c.action !== 'send_email') {\n        return 'error';\n    }\n\n    if (c.status === 'pending') {\n        return 'email';\n    }\n\n    if (c.status === 'completed') {\n        return 'skip';\n    }\n\n    return 'error';\n})() }}",
+                    "rightValue": "skip",
                     "operator": {
-                      "type": "number",
+                      "type": "string",
                       "operation": "equals"
-                    }
+                    },
+                    "id": "92a77640-2728-4af9-9833-f8785024ae28"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "Duplicate"
+              "outputKey": "Skip Completed"
             }
           ]
         },
@@ -607,7 +655,7 @@
     },
     {
       "parameters": {
-        "errorMessage": "={{ 'Unexpected outreach case response: HTTP ' + $json.statusCode }}"
+        "errorMessage": "={{ 'Unexpected outreach case response: HTTP ' + $json.statusCode + ', status: ' + ($json.body?.status ?? 'unknown') }}"
       },
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
@@ -621,7 +669,7 @@
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "={{\n  {\n    customer_id: $('Switch').item.json.customer_id,\n    round_id: $('Switch').item.json.round_id,\n    result: \"skipped_duplicate\",\n    http_status: $json.statusCode\n  }\n}}",
+        "jsonOutput": "={{\n  {\n    case_id: $json.body.case_id,\n    customer_id: $json.body.customer_id,\n    round_id: $json.body.round_id,\n    status: $json.body.status,\n    result: \"skipped\",\n    reason: \"Outreach already completed\"\n  }\n}}",
         "options": {}
       },
       "type": "n8n-nodes-base.set",
@@ -647,43 +695,19 @@
                 },
                 "conditions": [
                   {
-                    "leftValue": "={{ $json.statusCode }}",
-                    "rightValue": 201,
+                    "leftValue": "={{ (\n    [200, 201].includes($json.statusCode)\n    && $json.body?.case_id\n    && $json.body?.action === 'no_action'\n    && $json.body?.status === 'completed'\n) ? 'success' : 'error' }}",
+                    "rightValue": "success",
                     "operator": {
-                      "type": "number",
+                      "type": "string",
                       "operation": "equals"
                     },
-                    "id": "f2d1f9e8-ca32-4095-adca-0621c251d5e7"
+                    "id": "7e4053b2-152d-40aa-a2ba-dea040896fab"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "Created"
-            },
-            {
-              "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 4
-                },
-                "conditions": [
-                  {
-                    "id": "63c0593c-0fff-420d-9858-aef6c4e3d1b0",
-                    "leftValue": "={{ $json.statusCode }}",
-                    "rightValue": 409,
-                    "operator": {
-                      "type": "number",
-                      "operation": "equals"
-                    }
-                  }
-                ],
-                "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "Duplicate"
+              "outputKey": "Completed"
             }
           ]
         },
@@ -702,7 +726,7 @@
     },
     {
       "parameters": {
-        "errorMessage": "={{ 'Unexpected no-action response: HTTP ' + $json.statusCode }}"
+        "errorMessage": "={{ 'Unexpected no-action response: HTTP ' + $json.statusCode + ', status: ' + ($json.body?.status ?? 'unknown') }}"
       },
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
@@ -735,6 +759,75 @@
       ],
       "id": "bd0db38e-4378-468c-bc8f-3ff75be047f9",
       "name": "Simulation Config"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://api:8000/retention/round-cases/'\n        + $json.body.case_id\n        + '/recover-dispatch' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        208
+      ],
+      "id": "c1d7e360-ec77-460f-a904-fd445a6acc23",
+      "name": "Recover Failed Dispatch",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1OoEC812MPns7ct1",
+          "name": "Retention API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://api:8000/retention/round-cases/'\n        + $json.body.case_id\n        + '/email-job' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        448
+      ],
+      "id": "9d3e2716-4ba1-4b04-a0fb-e291f9ed7dac",
+      "name": "Resume Discount Email Job",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1OoEC812MPns7ct1",
+          "name": "Retention API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://api:8000/retention/round-cases/'\n        + $json.case_id\n        + '/simulate-email' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2400,
+        448
+      ],
+      "id": "c659feb4-8d3b-4b82-8216-a3e77e436db9",
+      "name": "Resume Discount Email Simulation",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1OoEC812MPns7ct1",
+          "name": "Retention API"
+        }
+      }
     }
   ],
   "pinData": {},
@@ -824,6 +917,20 @@
         [
           {
             "node": "Start Retention Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recover Failed Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resume Discount Email Job",
             "type": "main",
             "index": 0
           }
@@ -957,7 +1064,6 @@
     "No Action Recorded?": {
       "main": [
         [],
-        [],
         [
           {
             "node": "Stop and Error3",
@@ -972,6 +1078,39 @@
         [
           {
             "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recover Failed Dispatch": {
+      "main": [
+        [
+          {
+            "node": "Start Retention Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Discount Email Job": {
+      "main": [
+        [
+          {
+            "node": "Resume Discount Email Simulation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Discount Email Simulation": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
             "type": "main",
             "index": 0
           }

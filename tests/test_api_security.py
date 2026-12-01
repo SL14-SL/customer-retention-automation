@@ -109,6 +109,7 @@ WRITE_ENDPOINTS = (
     "/retention/round-cases/test-case/dispatch-failed",
     "/retention/round-cases/test-case/email-job",
     "/retention/round-cases/test-case/simulate-email",
+    "/retention/round-cases/test-case/recover-dispatch",
 )
 
 

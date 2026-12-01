@@ -145,7 +145,9 @@ def test_create_and_retrieve_case(client: TestClient) -> None:
     assert lookup.json()["case_id"] == case_id
 
 
-def test_duplicate_case_returns_409(client: TestClient) -> None:
+def test_duplicate_case_returns_existing_case(
+    client: TestClient,
+) -> None:
     customer = client.get(
         "/retention/churn-simulation/rounds/day-000/customers"
     ).json()["customers"][0]
@@ -166,7 +168,19 @@ def test_duplicate_case_returns_409(client: TestClient) -> None:
     )
 
     assert first.status_code == 201
-    assert second.status_code == 409
+    assert second.status_code == 200
+
+    first_case = first.json()
+    second_case = second.json()
+
+    assert first_case.pop("created_now") is True
+    assert second_case.pop("created_now") is False
+    assert first_case == second_case
+
+    response = client.get("/retention/round-cases")
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
 
 
 def test_unknown_case_returns_404(client: TestClient) -> None:
@@ -471,3 +485,197 @@ def test_completed_case_accepts_repeated_approval(
 
     assert outbox.status_code == 200
     assert outbox.json()["count"] == 1
+
+
+def test_repeated_case_creation_preserves_approval(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    before = client.get(f"/retention/round-cases/{case_id}").json()
+
+    response = client.post(
+        "/retention/round-cases",
+        json={
+            "round_id": before["round_id"],
+            "customer_id": before["customer_id"],
+            "action": before["action"],
+        },
+    )
+
+    assert response.status_code == 200
+
+    case = response.json()
+
+    assert case.pop("created_now") is False
+    assert case == before
+    assert case["status"] == "approved"
+    assert case["approval_execution_id"] == "execution-123"
+
+
+def test_repeated_case_creation_preserves_completion(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    assert client.post(f"/retention/round-cases/{case_id}/email-job").status_code == 201
+
+    assert (
+        client.post(f"/retention/round-cases/{case_id}/simulate-email").status_code
+        == 200
+    )
+
+    before = client.get(f"/retention/round-cases/{case_id}").json()
+
+    response = client.post(
+        "/retention/round-cases",
+        json={
+            "round_id": before["round_id"],
+            "customer_id": before["customer_id"],
+            "action": before["action"],
+        },
+    )
+
+    assert response.status_code == 200
+
+    case = response.json()
+
+    assert case.pop("created_now") is False
+    assert case == before
+    assert case["status"] == "completed"
+
+    outbox = client.get("/retention/round-email-jobs")
+
+    assert outbox.status_code == 200
+    assert outbox.json()["count"] == 1
+
+
+def test_repeated_case_creation_rejects_different_action(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    before = client.get(f"/retention/round-cases/{case_id}").json()
+
+    response = client.post(
+        "/retention/round-cases",
+        json={
+            "round_id": before["round_id"],
+            "customer_id": before["customer_id"],
+            "action": "send_email",
+        },
+    )
+
+    assert response.status_code == 422
+
+    after = client.get(f"/retention/round-cases/{case_id}").json()
+
+    assert after == before
+
+
+def test_repeated_case_creation_preserves_dispatch_failure(
+    client: TestClient,
+) -> None:
+    customers = client.get(
+        "/retention/churn-simulation/rounds/day-000/customers"
+    ).json()["customers"]
+
+    customer = next(item for item in customers if item["action"] == "offer_discount")
+
+    payload = {
+        "round_id": customer["round_id"],
+        "customer_id": customer["customer_id"],
+        "action": customer["action"],
+    }
+
+    created = client.post(
+        "/retention/round-cases",
+        json=payload,
+    )
+
+    assert created.status_code == 201
+
+    case_id = created.json()["case_id"]
+
+    failed = client.post(f"/retention/round-cases/{case_id}/dispatch-failed")
+
+    assert failed.status_code == 200
+    assert failed.json()["status"] == "dispatch_failed"
+
+    repeated = client.post(
+        "/retention/round-cases",
+        json=payload,
+    )
+
+    assert repeated.status_code == 200
+    assert repeated.json()["created_now"] is False
+    assert repeated.json()["status"] == "dispatch_failed"
+
+
+def test_failed_dispatch_can_be_recovered(
+    client: TestClient,
+) -> None:
+    customers = client.get(
+        "/retention/churn-simulation/rounds/day-000/customers"
+    ).json()["customers"]
+
+    customer = next(item for item in customers if item["action"] == "offer_discount")
+
+    response = client.post(
+        "/retention/round-cases",
+        json={
+            "round_id": customer["round_id"],
+            "customer_id": customer["customer_id"],
+            "action": customer["action"],
+        },
+    )
+
+    assert response.status_code == 201
+
+    case_id = response.json()["case_id"]
+
+    failed = client.post(f"/retention/round-cases/{case_id}/dispatch-failed")
+
+    assert failed.status_code == 200
+    assert failed.json()["status"] == "dispatch_failed"
+
+    endpoint = f"/retention/round-cases/{case_id}/recover-dispatch"
+
+    first = client.post(endpoint)
+    second = client.post(endpoint)
+
+    assert first.status_code == 200
+    assert first.json()["status"] == "pending"
+    assert first.json()["recovered_now"] is True
+
+    assert second.status_code == 200
+    assert second.json()["status"] == "pending"
+    assert second.json()["recovered_now"] is False
+
+    cases = client.get("/retention/round-cases")
+
+    assert cases.json()["count"] == 1
+
+
+def test_approved_case_cannot_be_recovered(
+    client: TestClient,
+) -> None:
+    case_id = prepare_approved_discount_case(client)
+
+    before = client.get(f"/retention/round-cases/{case_id}").json()
+
+    response = client.post(f"/retention/round-cases/{case_id}/recover-dispatch")
+
+    assert response.status_code == 409
+
+    after = client.get(f"/retention/round-cases/{case_id}").json()
+
+    assert after == before
+
+
+def test_unknown_dispatch_recovery_returns_404(
+    client: TestClient,
+) -> None:
+    response = client.post("/retention/round-cases/missing/recover-dispatch")
+
+    assert response.status_code == 404
