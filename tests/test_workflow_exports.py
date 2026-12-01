@@ -334,3 +334,28 @@ def test_approval_subworkflow_has_no_automatic_retry(
     assert node["onError"] == "continueErrorOutput"
 
     assert node["parameters"]["options"]["waitForSubWorkflow"] is False
+
+
+def test_approval_form_requires_explicit_decision():
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "n8n"
+        / "workflows"
+        / "retention-approval.json"
+    )
+
+    workflow = json.loads(path.read_text(encoding="utf-8"))
+
+    node = next(node for node in workflow["nodes"] if node["name"] == "Wait")
+
+    fields = node["parameters"]["formFields"]["values"]
+
+    decision = next(field for field in fields if field["fieldLabel"] == "decision")
+
+    assert decision["requiredField"] is True
+    assert not decision.get("defaultValue")
+
+    assert [option["option"] for option in decision["fieldOptions"]["values"]] == [
+        "approved",
+        "rejected",
+    ]
