@@ -95,7 +95,23 @@ The FastAPI application manages the simulation data and retention case lifecycle
 
 ![Customer Retention Automation Workflow](docs/images/n8n-main-workflow.png)
 
-The workflow processes evaluated customers, routes them to the appropriate retention action, and delegates discount proposals to a human-approval subworkflow.
+The main workflow validates its configuration, retrieves evaluated
+customers, and routes retention cases to the appropriate action.
+
+Discount processing includes duplicate prevention, dispatch recovery,
+and resumption of incomplete email processing.
+
+[View detailed discount processing workflow](docs/images/n8n-discount-approval-detail.png)
+
+### Human Approval Workflow
+
+![Human Approval Workflow](docs/images/n8n-approval-workflow.png)
+
+The approval subworkflow registers signed approval links, waits for
+an explicit decision, and handles approval, rejection, and expiration.
+
+Approved proposals trigger simulated email processing. Rejected or
+expired proposals do not trigger email delivery.
 
 ## Technology Stack
 
@@ -318,6 +334,12 @@ Each customer can have a separate retention case for each simulation round.
 Discount proposals are registered with a unique n8n approval execution.
 
 You can review them manually through the approval forms or simulate decisions using the provided helper script.
+
+![Retention Discount Approval Form](docs/images/n8n-approval-form.png)
+
+The approval form displays the proposed discount, synthetic churn
+risk, and expiration time. A decision must be explicitly selected
+before submitting the form.
 
 The approval simulation helper targets the main demo environment
 and its local Docker containers.
