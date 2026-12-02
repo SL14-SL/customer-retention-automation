@@ -323,6 +323,22 @@
       ],
       "id": "b1faf796-ce2c-489d-90ed-46f52be2a070",
       "name": "No Valid Decision"
+    },
+    {
+      "parameters": {
+        "content": "## Human Approval & Email Processing\n\nRegister signed approval links, enforce expiration,\nprocess explicit decisions, and simulate email delivery.",
+        "height": 512,
+        "width": 2048,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -144
+      ],
+      "id": "c7590e6a-5858-43ac-b02e-36bf9ee42d5d",
+      "name": "Human Approval & Email Processing"
     }
   ],
   "pinData": {},
