@@ -1,5 +1,10 @@
 # Customer Retention Automation
 
+[![CI](https://github.com/SL14-SL/customer-retention-automation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SL14-SL/customer-retention-automation/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 An end-to-end customer retention automation demo using
 **Python, FastAPI, n8n, SQLite, and Streamlit**.
 
@@ -58,8 +63,8 @@ evaluation round.
 
 ### Project Case Studies
 
-- [English case study (PDF)](docs/customer-retention-automation-case-study-en.pdf)
-- [Deutsche Projektübersicht (PDF)](docs/customer-retention-automation-case-study-de.pdf)
+- [English Case Study (PDF)](docs/customer-retention-automation-case-study-en.pdf)
+- [Deutsche Case Study (PDF)](docs/customer-retention-automation-case-study-de.pdf)
 
 ## Features
 
@@ -112,13 +117,13 @@ flowchart TD
     classDef infrastructure fill:#E8F0ED,stroke:#8BA99E,color:#123B35
     classDef automation fill:#D8F3E8,stroke:#00866E,color:#123B35
     classDef success fill:#00866E,stroke:#006B58,color:#FFFFFF
-    classDef rejected fill:#F3E2DC,stroke:#BF735F,color:#633C32
+    classDef terracotta fill:#F3E2DC,stroke:#BF735F,color:#633C32
     classDef pending fill:#FFF2D6,stroke:#C9A04A,color:#70591E
 
     class A,B,C,D,F infrastructure
     class E,G,J automation
     class H,I success
-    class K rejected
+    class K terracotta
     class L pending
 ```
 
