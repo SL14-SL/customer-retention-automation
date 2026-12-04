@@ -3,7 +3,6 @@
 [![CI](https://github.com/SL14-SL/customer-retention-automation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SL14-SL/customer-retention-automation/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 An end-to-end customer retention automation demo using
 **Python, FastAPI, n8n, SQLite, and Streamlit**.
@@ -296,7 +295,14 @@ ML-driven customer retention architecture:
 The projects are independent implementations and are not directly
 integrated.
 
-## License
+## Usage
 
-This project is licensed under the MIT License.
-See [LICENSE](LICENSE) for details.
+This repository is provided for portfolio, demonstration
+and evaluation purposes.
+
+Local execution for technical evaluation is permitted.
+
+Commercial use, redistribution and incorporation into
+third-party products require prior written permission,
+except where otherwise permitted by applicable law
+or existing license rights.
