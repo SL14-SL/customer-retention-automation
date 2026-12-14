@@ -283,8 +283,8 @@ def test_authenticated_case_lookup(
     assert response.json()["case_id"] == case_id
 
 
-def prepare_approved_discount_case(client: TestClient) -> str:
-    """Create and approve a discount case through the API."""
+def prepare_pending_discount_case(client: TestClient) -> str:
+    """Create a pending discount case with a registered approval link."""
     response = client.get("/retention/churn-simulation/rounds/day-000/customers")
     assert response.status_code == 200
 
@@ -315,6 +315,13 @@ def prepare_approved_discount_case(client: TestClient) -> str:
         },
     )
     assert response.status_code == 200
+
+    return case_id
+
+
+def prepare_approved_discount_case(client: TestClient) -> str:
+    """Create and approve a discount case through the API."""
+    case_id = prepare_pending_discount_case(client)
 
     response = client.post(
         f"/retention/round-cases/{case_id}/decision",
@@ -685,43 +692,6 @@ def test_unknown_dispatch_recovery_returns_404(
     assert response.status_code == 404
 
 
-def prepare_pending_discount_case(client):
-    response = client.get("/retention/churn-simulation/rounds/day-000/customers")
-    assert response.status_code == 200
-
-    customer = next(
-        item
-        for item in response.json()["customers"]
-        if item["action"] == "offer_discount"
-    )
-
-    response = client.post(
-        "/retention/round-cases",
-        json={
-            "round_id": "day-000",
-            "customer_id": customer["customer_id"],
-            "action": "offer_discount",
-        },
-    )
-
-    assert response.status_code == 201
-
-    case_id = response.json()["case_id"]
-
-    response = client.post(
-        f"/retention/round-cases/{case_id}/approval-link",
-        json={
-            "approval_url": "http://localhost:5679/form/test",
-            "approval_execution_id": "execution-123",
-            "proposed_discount_percent": 10.0,
-        },
-    )
-
-    assert response.status_code in {200, 201}
-
-    return case_id
-
-
 def test_approval_registration_uses_configured_ttl(
     client,
     monkeypatch,
@@ -1001,3 +971,100 @@ def test_invalid_approval_recovery_request(client, payload):
 
     assert response.status_code == 422
     assert client.get(endpoint).json() == before
+
+
+def test_get_active_approval_link(client: TestClient) -> None:
+    case_id = prepare_pending_discount_case(client)
+
+    response = client.get(f"/retention/round-cases/{case_id}/approval-link")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    payload = response.json()
+
+    assert payload["available"] is True
+    assert payload["case_id"] == case_id
+    assert payload["approval_execution_id"] == "execution-123"
+    assert payload["approval_url"] == "http://localhost:5679/form/test"
+    assert payload["approval_expires_at"]
+
+
+def test_unknown_case_has_unavailable_approval_link(
+    client: TestClient,
+) -> None:
+    response = client.get("/retention/round-cases/day-000:synthetic-9999/approval-link")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"available": False}
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+def test_decided_case_has_unavailable_approval_link(
+    client: TestClient,
+    decision: str,
+) -> None:
+    case_id = prepare_pending_discount_case(client)
+
+    decision_response = client.post(
+        f"/retention/round-cases/{case_id}/decision",
+        json={
+            "status": decision,
+            "approval_execution_id": "execution-123",
+        },
+    )
+
+    assert decision_response.status_code == 200
+
+    response = client.get(f"/retention/round-cases/{case_id}/approval-link")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"available": False}
+
+
+def test_approval_link_requires_authenticated_read(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case_id = prepare_pending_discount_case(client)
+
+    monkeypatch.setenv("RETENTION_API_KEY", "test-secret")
+
+    response = client.get(
+        f"/retention/round-cases/{case_id}/approval-link",
+        headers={"X-API-Key": "test-secret"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["available"] is True
+    assert response.json()["case_id"] == case_id
+
+
+def test_case_details_do_not_expose_approval_url(
+    client: TestClient,
+) -> None:
+    case_id = prepare_pending_discount_case(client)
+
+    response = client.get(f"/retention/round-cases/{case_id}")
+
+    assert response.status_code == 200
+    assert "approval_url" not in response.json()
+    assert "http://localhost:5679/form/test" not in response.text
+
+
+def test_case_list_does_not_expose_approval_urls(
+    client: TestClient,
+) -> None:
+    case_id = prepare_pending_discount_case(client)
+
+    response = client.get("/retention/round-cases")
+
+    assert response.status_code == 200
+
+    cases = response.json()["cases"]
+
+    assert any(case["case_id"] == case_id for case in cases)
+    assert all("approval_url" not in case for case in cases)
+    assert "http://localhost:5679/form/test" not in response.text

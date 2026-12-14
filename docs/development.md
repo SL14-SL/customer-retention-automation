@@ -62,7 +62,7 @@ Run the complete test suite:
 uv run pytest -q
 ```
 
-The current implementation includes 383 automated tests.
+The current implementation includes 463 automated tests.
 
 The tests cover application behavior, including:
 

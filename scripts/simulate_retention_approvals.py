@@ -6,9 +6,12 @@ import json
 import os
 import subprocess
 import time
-from urllib.parse import urlsplit
 
 import httpx
+
+from customer_retention_automation.retention.approval_links import (
+    validate_form_url,
+)
 
 API_URL = "http://localhost:8001"
 CONTAINER = "customer-retention-automation-api-1"
@@ -74,20 +77,6 @@ def choose_decision(
     fraction = int.from_bytes(value[:8], "big") / 2**64
 
     return "approved" if fraction < approval_rate else "rejected"
-
-
-def validate_form_url(url: str) -> None:
-    """Do not send signed approval data to unexpected destinations."""
-    parsed = urlsplit(url)
-
-    if (
-        parsed.scheme != "http"
-        or parsed.hostname not in {"localhost", "127.0.0.1"}
-        or parsed.port != 5679
-        or not parsed.path.startswith("/form-waiting/")
-        or "signature=" not in parsed.query
-    ):
-        raise ValueError("Unexpected n8n approval URL")
 
 
 def get_case(client: httpx.Client, case_id: str) -> dict:

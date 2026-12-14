@@ -2,11 +2,11 @@
 
 import json
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from customer_retention_automation.dashboard import api_client
+from customer_retention_automation.dashboard import api_client, cases
 from customer_retention_automation.dashboard.data_processing import (
     customer_case_history,
     prepare_approval_rows,
@@ -376,3 +376,417 @@ def test_api_headers_allow_local_demo_without_api_key(
     assert api_client.api_headers() == {
         "Accept": "application/json",
     }
+
+
+@pytest.fixture
+def approval_payload() -> dict:
+    """Return a representative active approval response."""
+    return {
+        "available": True,
+        "case_id": "day-000:synthetic-0007",
+        "approval_url": ("http://localhost:5679/form-waiting/123?signature=abc123"),
+        "approval_execution_id": "123",
+        "approval_expires_at": "2099-12-31 23:59:59",
+    }
+
+
+def test_fetch_round_approval_link(approval_payload):
+    with patch.object(
+        api_client,
+        "get_json",
+        return_value=approval_payload,
+    ) as get_json:
+        result = api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+    assert result == approval_payload
+
+    get_json.assert_called_once_with(
+        "/retention/round-cases/day-000%3Asynthetic-0007/approval-link"
+    )
+
+
+def test_fetch_unavailable_round_approval_link():
+    with patch.object(
+        api_client,
+        "get_json",
+        return_value={"available": False},
+    ):
+        result = api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        "invalid",
+        {},
+        {"available": "true"},
+        {"available": 1},
+    ],
+)
+def test_invalid_approval_response_raises_error(payload):
+    with (
+        patch.object(
+            api_client,
+            "get_json",
+            return_value=payload,
+        ),
+        pytest.raises(api_client.RetentionAPIError),
+    ):
+        api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "case_id",
+        "approval_url",
+        "approval_execution_id",
+        "approval_expires_at",
+    ],
+)
+def test_missing_approval_field_raises_error(
+    approval_payload,
+    field,
+):
+    approval_payload.pop(field)
+
+    with (
+        patch.object(
+            api_client,
+            "get_json",
+            return_value=approval_payload,
+        ),
+        pytest.raises(api_client.RetentionAPIError),
+    ):
+        api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+
+def test_mismatched_approval_case_id_raises_error(approval_payload):
+    approval_payload["case_id"] = "day-000:synthetic-9999"
+
+    with (
+        patch.object(
+            api_client,
+            "get_json",
+            return_value=approval_payload,
+        ),
+        pytest.raises(
+            api_client.RetentionAPIError,
+            match="Approval case ID mismatch",
+        ),
+    ):
+        api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+
+def test_unexpected_approval_destination_raises_error(approval_payload):
+    approval_payload["approval_url"] = (
+        "https://example.com/form-waiting/123?signature=abc123"
+    )
+
+    with (
+        patch.object(
+            api_client,
+            "get_json",
+            return_value=approval_payload,
+        ),
+        pytest.raises(
+            api_client.RetentionAPIError,
+            match="Invalid approval form URL",
+        ),
+    ):
+        api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+
+def test_approval_api_error_is_propagated():
+    with (
+        patch.object(
+            api_client,
+            "get_json",
+            side_effect=api_client.RetentionAPIError("API unavailable"),
+        ),
+        pytest.raises(
+            api_client.RetentionAPIError,
+            match="API unavailable",
+        ),
+    ):
+        api_client.fetch_round_approval_link("day-000:synthetic-0007")
+
+
+@pytest.fixture
+def pending_discount_case() -> dict:
+    """Return a pending discount case for dashboard rendering tests."""
+    return {
+        "case_id": "day-000:synthetic-0007",
+        "round_id": "day-000",
+        "customer_id": "synthetic-0007",
+        "action": "offer_discount",
+        "status": "pending",
+        "churn_probability": 0.8922,
+        "proposed_discount_percent": 10.0,
+        "approval_execution_id": "123",
+        "approval_expires_at": "2099-12-31 23:59:59",
+        "created_at": "2026-11-23 10:00:00",
+        "updated_at": "2026-11-23 10:01:00",
+    }
+
+
+@pytest.fixture
+def mock_streamlit():
+    """Provide an isolated Streamlit rendering mock."""
+    with patch.object(cases, "st") as streamlit:
+        streamlit.columns.side_effect = lambda spec: [
+            MagicMock() for _ in range(spec if isinstance(spec, int) else len(spec))
+        ]
+
+        streamlit.text_input.return_value = ""
+
+        streamlit.selectbox.side_effect = lambda label, options, **kwargs: options[0]
+
+        yield streamlit
+
+
+@pytest.mark.parametrize(
+    ("action", "status"),
+    [
+        ("offer_discount", "approved"),
+        ("offer_discount", "rejected"),
+        ("offer_discount", "completed"),
+        ("offer_discount", "dispatch_failed"),
+        ("send_email", "pending"),
+        ("no_action", "completed"),
+    ],
+)
+def test_pending_approvals_hidden_for_ineligible_cases(
+    mock_streamlit,
+    pending_discount_case,
+    action,
+    status,
+):
+    pending_discount_case["action"] = action
+    pending_discount_case["status"] = status
+
+    with patch.object(cases, "fetch_round_approval_link") as fetch:
+        cases.render_pending_approvals([pending_discount_case])
+
+    fetch.assert_not_called()
+    mock_streamlit.subheader.assert_not_called()
+    mock_streamlit.selectbox.assert_not_called()
+    mock_streamlit.link_button.assert_not_called()
+
+
+def test_pending_approvals_hidden_for_empty_cases(mock_streamlit):
+    with patch.object(cases, "fetch_round_approval_link") as fetch:
+        cases.render_pending_approvals([])
+
+    fetch.assert_not_called()
+    mock_streamlit.link_button.assert_not_called()
+
+
+def test_pending_approval_renders_valid_link_button(
+    mock_streamlit,
+    pending_discount_case,
+    approval_payload,
+):
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        return_value=approval_payload,
+    ) as fetch:
+        cases.render_pending_approvals([pending_discount_case])
+
+    fetch.assert_called_once_with(pending_discount_case["case_id"])
+
+    mock_streamlit.subheader.assert_called_once_with("Pending approvals")
+
+    mock_streamlit.link_button.assert_called_once_with(
+        "Open approval form",
+        url=approval_payload["approval_url"],
+        type="primary",
+        icon=":material/open_in_new:",
+    )
+
+    mock_streamlit.metric.assert_any_call(
+        "Customer",
+        "synthetic-0007",
+    )
+    mock_streamlit.metric.assert_any_call(
+        "Churn risk",
+        "89.22%",
+    )
+    mock_streamlit.metric.assert_any_call(
+        "Proposed discount",
+        "10.0%",
+    )
+
+    mock_streamlit.error.assert_not_called()
+    mock_streamlit.warning.assert_not_called()
+
+
+def test_pending_approval_without_execution_shows_information(
+    mock_streamlit,
+    pending_discount_case,
+):
+    pending_discount_case["approval_execution_id"] = None
+
+    with patch.object(cases, "fetch_round_approval_link") as fetch:
+        cases.render_pending_approvals([pending_discount_case])
+
+    fetch.assert_not_called()
+    mock_streamlit.info.assert_called_once()
+    mock_streamlit.link_button.assert_not_called()
+
+
+def test_unavailable_approval_shows_warning(
+    mock_streamlit,
+    pending_discount_case,
+):
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        return_value=None,
+    ):
+        cases.render_pending_approvals([pending_discount_case])
+
+    mock_streamlit.warning.assert_called_once()
+    mock_streamlit.link_button.assert_not_called()
+
+
+def test_changed_approval_execution_hides_link(
+    mock_streamlit,
+    pending_discount_case,
+    approval_payload,
+):
+    approval_payload["approval_execution_id"] = "999"
+
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        return_value=approval_payload,
+    ):
+        cases.render_pending_approvals([pending_discount_case])
+
+    mock_streamlit.info.assert_called_once()
+    mock_streamlit.link_button.assert_not_called()
+
+
+def test_approval_api_failure_shows_error(
+    mock_streamlit,
+    pending_discount_case,
+):
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        side_effect=api_client.RetentionAPIError("API unavailable"),
+    ):
+        cases.render_pending_approvals([pending_discount_case])
+
+    mock_streamlit.error.assert_called_once()
+    mock_streamlit.link_button.assert_not_called()
+
+
+def test_only_selected_approval_is_retrieved(
+    mock_streamlit,
+    pending_discount_case,
+    approval_payload,
+):
+    second_case = {
+        **pending_discount_case,
+        "case_id": "day-060:synthetic-0300",
+        "round_id": "day-060",
+        "customer_id": "synthetic-0300",
+        "approval_execution_id": "456",
+    }
+
+    second_approval = {
+        **approval_payload,
+        "case_id": second_case["case_id"],
+        "approval_execution_id": "456",
+        "approval_url": ("http://localhost:5679/form-waiting/456?signature=second"),
+    }
+
+    mock_streamlit.selectbox.side_effect = None
+    mock_streamlit.selectbox.return_value = second_case["case_id"]
+
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        return_value=second_approval,
+    ) as fetch:
+        cases.render_pending_approvals([pending_discount_case, second_case])
+
+    fetch.assert_called_once_with(second_case["case_id"])
+
+    mock_streamlit.link_button.assert_called_once()
+
+    assert (
+        mock_streamlit.link_button.call_args.kwargs["url"]
+        == second_approval["approval_url"]
+    )
+
+
+def test_customer_filter_limits_pending_approvals(
+    mock_streamlit,
+    pending_discount_case,
+    approval_payload,
+):
+    second_case = {
+        **pending_discount_case,
+        "case_id": "day-060:synthetic-0300",
+        "round_id": "day-060",
+        "customer_id": "synthetic-0300",
+        "approval_execution_id": "456",
+    }
+
+    mock_streamlit.text_input.return_value = "synthetic-0007"
+
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        return_value=approval_payload,
+    ) as fetch:
+        cases.render_cases([second_case, pending_discount_case])
+
+    fetch.assert_called_once_with(pending_discount_case["case_id"])
+
+    approval_selectbox = next(
+        call
+        for call in mock_streamlit.selectbox.call_args_list
+        if call.kwargs.get("key") == "cases_pending_approval"
+    )
+
+    assert approval_selectbox.kwargs["options"] == [pending_discount_case["case_id"]]
+
+
+def test_case_csv_export_excludes_approval_url(
+    mock_streamlit,
+    pending_discount_case,
+    approval_payload,
+):
+    pending_discount_case["approval_url"] = approval_payload["approval_url"]
+
+    with patch.object(
+        cases,
+        "fetch_round_approval_link",
+        return_value=approval_payload,
+    ):
+        cases.render_cases([pending_discount_case])
+
+    mock_streamlit.download_button.assert_called_once()
+    mock_streamlit.link_button.assert_called_once()
+
+    csv_data = mock_streamlit.download_button.call_args.kwargs["data"]
+    csv_text = csv_data.decode("utf-8")
+
+    assert "synthetic-0007" in csv_text
+    assert "approval_url" not in csv_text
+    assert "signature=" not in csv_text
+    assert approval_payload["approval_url"] not in csv_text
+
+    frame = mock_streamlit.dataframe.call_args.args[0]
+
+    assert "approval_url" not in frame.columns
+    assert approval_payload["approval_url"] not in frame.to_csv(index=False)

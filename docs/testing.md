@@ -244,6 +244,42 @@ The CLI verifies observable application state. It does not
 independently verify n8n execution history or the delivery
 of real emails.
 
+## Approval and Dashboard Tests
+
+The automated test suite covers the approval lifecycle across
+the database, API, dashboard client, and Streamlit rendering logic.
+
+Test coverage includes:
+
+- Active, expired, and revoked approval links.
+- Replacement approval executions after recovery.
+- API authentication and response caching directives.
+- Validation of local n8n approval form URLs.
+- Missing or inconsistent approval response fields.
+- Pending discount selection and dashboard filtering.
+- Approval button visibility and error handling.
+- Exclusion of signed approval URLs from case listings,
+  dashboard tables, and CSV exports.
+
+Run the relevant test modules:
+
+```bash
+uv run pytest \
+  tests/test_approval_links.py \
+  tests/test_retention_round_cases.py \
+  tests/test_api.py \
+  tests/test_api_security.py \
+  tests/test_retention_dashboard.py \
+  -q
+```
+
+Dashboard rendering tests use mocked Streamlit components
+and API responses. They can run without a live n8n instance
+or running Docker containers.
+
+The isolated end-to-end environment supports verification
+of the complete workflow integration.
+
 ## Automated Acceptance Tests
 
 The acceptance CLI is covered by 64 automated tests using

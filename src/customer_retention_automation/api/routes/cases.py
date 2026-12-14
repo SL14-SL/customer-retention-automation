@@ -16,6 +16,7 @@ from customer_retention_automation.retention.round_cases import (
     RoundCaseConflictError,
     create_round_case,
     decide_round_case,
+    get_round_approval_link,
     get_round_case,
     list_round_cases,
     mark_round_dispatch_failed,
@@ -137,6 +138,28 @@ def decide_retention_round_case(
             status_code=422,
             detail=str(exc),
         ) from exc
+
+
+@router.get("/{case_id}/approval-link")
+def get_retention_round_approval_link(
+    case_id: str,
+    response: Response,
+) -> dict:
+    """Retrieve an active n8n approval form for a pending discount case."""
+    response.headers["Cache-Control"] = "no-store"
+
+    approval = get_round_approval_link(
+        churn_simulation_database(),
+        case_id,
+    )
+
+    if approval is None:
+        return {"available": False}
+
+    return {
+        "available": True,
+        **approval,
+    }
 
 
 @router.post(
