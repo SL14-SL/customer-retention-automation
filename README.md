@@ -60,6 +60,19 @@ The completed demonstration includes:
 The same customer can have a separate retention case in each
 evaluation round.
 
+### Human-in-the-Loop Approval
+
+![Pending Discount Approval](docs/images/dashboard-retention-cases-approval-button.png)
+
+Pending discount offers can be reviewed directly from the
+Retention Cases view. Each eligible offer provides access to
+its individual, time-limited n8n approval form.
+
+Review customer churn risk and proposed discounts before
+approving or rejecting an offer. Approved offers automatically
+trigger simulated email processing, while rejected offers are
+recorded without generating a discount email.
+
 ### Project Case Studies
 
 - [English Case Study (PDF)](docs/customer-retention-automation-case-study-en.pdf)
@@ -73,7 +86,9 @@ evaluation round.
 - Configurable evaluation rounds and discount proposals.
 - Automated retention decisions and customer outreach.
 - Human approval or rejection of discount offers.
+- Dashboard-based access to pending approval forms.
 - Interactive dashboard with case and customer histories.
+- Searchable retention cases and CSV exports.
 
 ### Reliability and Security
 
@@ -81,6 +96,7 @@ evaluation round.
 - Persistent processing state and controlled recovery.
 - Bounded HTTP retries and request timeouts.
 - Signed approval links with configurable expiration.
+- Approval URL validation and execution consistency checks.
 - Recovery of expired or terminated approval executions.
 - API-key authentication and automated credential provisioning.
 
@@ -90,7 +106,7 @@ evaluation round.
 - Persistent application and n8n data.
 - Isolated end-to-end testing environment.
 - Read-only acceptance CLI with five verification modes.
-- 383 automated tests, Ruff, and GitHub Actions.
+- 463 automated tests, Ruff, and GitHub Actions.
 
 ## Architecture
 
@@ -127,8 +143,9 @@ flowchart TD
 ```
 
 FastAPI manages simulation data and the retention case lifecycle.
-n8n orchestrates retention actions, while Streamlit provides a
-read-only operational dashboard.
+n8n orchestrates retention actions, while Streamlit provides an
+operational dashboard with direct access to signed approval forms.
+Approval decisions are submitted through n8n.
 
 ## Workflow Automation
 

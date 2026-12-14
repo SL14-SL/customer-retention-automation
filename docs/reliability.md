@@ -122,6 +122,25 @@ can be executed again to initiate a replacement approval.
 
 See [Approval Security](security.md#approval-security).
 
+### Dashboard Behavior During Approval Recovery
+
+The dashboard retrieves the current approval link for the
+selected retention case.
+
+If an approval execution has expired or been revoked, the
+previous approval link is no longer returned by the API.
+
+When a replacement execution is registered, the dashboard
+checks whether its execution ID matches the currently displayed
+case. If the identifiers differ, the user is prompted to
+refresh the dashboard before opening the replacement form.
+
+This prevents the dashboard from presenting a newly registered
+approval link alongside outdated case information.
+
+Approval recovery does not automatically approve or reject
+a discount proposal.
+
 ## Email Processing
 
 Email processing is separated into two persisted operations:

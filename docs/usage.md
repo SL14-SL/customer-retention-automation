@@ -84,6 +84,34 @@ or simulate decisions using the provided helper script.
 
 ### Manual Approval
 
+Open the [Retention Dashboard](http://localhost:8504) and
+navigate to **Retention Cases**.
+
+![Pending Discount Approval](images/dashboard-retention-cases-approval-button.png)
+
+1. Locate the **Pending approvals** section.
+2. Select a pending discount offer.
+3. Review the customer ID, churn risk, proposed discount,
+   and approval expiration.
+4. Click **Open approval form**.
+5. Select **approved** or **rejected** in the n8n form.
+6. Submit the decision.
+7. Return to the dashboard and click **Refresh**.
+
+The approval form opens in a separate browser tab.
+
+The pending approval selector respects the current customer,
+simulation round, action, and status filters.
+
+The section is hidden when no pending discount offers match
+the selected filters.
+
+If an approval form is still being prepared, has expired,
+or is no longer available, the dashboard displays a message
+instead of an active approval button.
+
+### n8n Approval Form
+
 ![Retention Discount Approval Form](images/n8n-approval-form.png)
 
 The approval form displays:
@@ -187,7 +215,7 @@ retention activities, and approval outcomes.
 | View | Description |
 |---|---|
 | Overview | Population, churn, retention actions, and approval results |
-| Retention Cases | Searchable history of retention cases and statuses |
+| Retention Cases | Searchable case history, pending discount approvals, and CSV export |
 | Approval Decisions | Discount proposals, approvals, rejections, and pending decisions |
 | Email Outbox | Simulated email jobs, statuses, and message previews |
 | Customer History | Individual churn-risk evaluations and retention actions |
@@ -228,6 +256,7 @@ operations, and simulated email processing.
 | `GET /retention/churn-simulation/customers/{customer_id}` | Customer risk history |
 | `GET /retention/churn-simulation/rounds/{round_id}/customers` | Evaluations for a specific round |
 | `POST /retention/round-cases` | Create a retention case |
+| `GET /retention/round-cases/{case_id}/approval-link` | Retrieve the active approval form for an eligible discount case |
 | `GET /retention/round-cases` | List retention cases |
 | `GET /retention/round-email-jobs` | List simulated email jobs |
 

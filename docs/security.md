@@ -76,6 +76,41 @@ API-key authentication protects backend requests but does not
 replace individual dashboard authentication or role-based
 authorization.
 
+### Dashboard Approval Access
+
+The dashboard retrieves signed approval URLs through a
+dedicated API endpoint:
+
+`GET /retention/round-cases/{case_id}/approval-link`
+
+An approval link is available only when the case:
+
+- Represents a discount offer.
+- Has a pending status.
+- Has a registered approval URL and execution ID.
+- Has not reached its expiration time.
+- Has not been revoked.
+
+The endpoint returns `Cache-Control: no-store` to prevent
+response caching.
+
+Signed approval URLs are excluded from general case listings,
+individual case responses, dashboard tables, and CSV exports.
+
+Before rendering an approval button, the dashboard validates
+the response structure, case identifier, approval execution
+identifier, and URL destination.
+
+The local URL validator permits the configured demo and E2E
+n8n destinations on ports 5679 and 5680. It also checks the
+approval form path and the presence of a non-empty signature.
+
+Cryptographic signature verification remains the responsibility
+of n8n.
+
+Opening an approval form does not submit a decision.
+An explicit approval or rejection is required.
+
 ### Approval Simulation
 
 The approval simulation helper reads the API key from the local
@@ -85,8 +120,10 @@ It includes the key only in retention API requests.
 
 The key is not sent to n8n approval forms.
 
-The helper validates that approval form URLs target the expected
-local n8n instance before submitting decisions.
+The helper uses the shared approval URL validator to verify
+that form URLs target permitted local n8n destinations.
+
+The simulation helper is configured for the main demo environment.
 
 See [Running the Demo](usage.md) for usage instructions.
 
