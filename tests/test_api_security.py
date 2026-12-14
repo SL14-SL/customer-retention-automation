@@ -16,6 +16,7 @@ READ_ENDPOINTS = (
     "/retention/churn-simulation/rounds/day-000/customers",
     "/retention/round-cases",
     "/retention/round-cases/day-000:synthetic-0001",
+    "/retention/round-cases/day-000:synthetic-0001/approval-link",
     "/retention/round-email-jobs",
 )
 

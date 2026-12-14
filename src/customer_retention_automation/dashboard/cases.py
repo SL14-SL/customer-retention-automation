@@ -3,6 +3,10 @@
 import pandas as pd
 import streamlit as st
 
+from customer_retention_automation.dashboard.api_client import (
+    RetentionAPIError,
+    fetch_round_approval_link,
+)
 from customer_retention_automation.dashboard.data_processing import (
     prepare_case_rows,
 )
@@ -22,6 +26,107 @@ STATUS_LABELS = {
     "completed": "Completed",
     "dispatch_failed": "Dispatch failed",
 }
+
+
+def render_pending_approvals(cases: list[dict]) -> None:
+    """Render the approval form for a selected pending discount case."""
+    pending_cases = {
+        case["case_id"]: case
+        for case in cases
+        if case["action"] == "offer_discount" and case["status"] == "pending"
+    }
+
+    if not pending_cases:
+        return
+
+    st.divider()
+
+    st.subheader("Pending approvals")
+    st.caption(
+        "Review proposed discount offers and open the corresponding "
+        "approval form to approve or reject an offer."
+    )
+
+    selected_case_id = st.selectbox(
+        "Select discount offer",
+        options=list(pending_cases),
+        format_func=lambda case_id: (
+            f"{pending_cases[case_id]['round_id']} · "
+            f"{pending_cases[case_id]['customer_id']}"
+        ),
+        key="cases_pending_approval",
+    )
+
+    if selected_case_id is None:
+        return
+
+    selected_case = pending_cases[selected_case_id]
+
+    with st.container(border=True):
+        customer_col, risk_col, discount_col = st.columns(3)
+
+        with customer_col:
+            st.metric(
+                "Customer",
+                selected_case["customer_id"],
+            )
+
+        with risk_col:
+            st.metric(
+                "Churn risk",
+                f"{selected_case['churn_probability']:.2%}",
+            )
+
+        with discount_col:
+            discount = selected_case.get("proposed_discount_percent")
+
+            st.metric(
+                "Proposed discount",
+                f"{discount:.1f}%" if discount is not None else "—",
+            )
+
+        if not selected_case.get("approval_execution_id"):
+            st.info(
+                "The approval form is being prepared. "
+                "Refresh the dashboard to check again."
+            )
+            return
+
+        try:
+            approval = fetch_round_approval_link(selected_case_id)
+        except RetentionAPIError:
+            st.error("The approval form could not be retrieved. Please try again.")
+            return
+
+        if approval is None:
+            st.warning(
+                "The approval form has expired or is no longer available. "
+                "Refresh the dashboard to check the latest case status."
+            )
+            return
+
+        if approval["approval_execution_id"] != selected_case["approval_execution_id"]:
+            st.info(
+                "The approval request has changed. "
+                "Refresh the dashboard to load the latest offer."
+            )
+            return
+
+        st.caption(f"Approval expires at {approval['approval_expires_at']} UTC")
+
+        st.link_button(
+            "Open approval form",
+            url=approval["approval_url"],
+            type="primary",
+            icon=":material/open_in_new:",
+        )
+
+        st.caption(
+            "The approval form opens in a new tab. "
+            "Refresh the dashboard after submitting your decision."
+        )
+
+    st.divider()
 
 
 def render_cases(cases: list[dict]) -> None:
@@ -95,6 +200,8 @@ def render_cases(cases: list[dict]) -> None:
             "Pending",
             sum(case["status"] == "pending" for case in visible_cases),
         )
+
+    render_pending_approvals(visible_cases)
 
     st.caption(f"Showing {len(visible_cases)} of {len(cases)} cases")
 

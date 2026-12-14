@@ -7,6 +7,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+from customer_retention_automation.retention.approval_links import (
+    validate_form_url,
+)
+
 ROUND_IDS = ("day-000", "day-030", "day-060")
 
 DEFAULT_API_URL = "http://localhost:8000"
@@ -82,6 +86,38 @@ def fetch_all_round_cases() -> list[dict]:
         cases.extend(fetch_round_cases(round_id))
 
     return cases
+
+
+def fetch_round_approval_link(case_id: str) -> dict | None:
+    """Fetch and validate the active approval form for a retention case."""
+    encoded_case_id = quote(case_id, safe="")
+
+    payload = get_json(f"/retention/round-cases/{encoded_case_id}/approval-link")
+
+    if not isinstance(payload, dict):
+        raise RetentionAPIError("Invalid approval response")
+
+    if payload.get("available") is False:
+        return None
+
+    if payload.get("available") is not True:
+        raise RetentionAPIError("Invalid approval availability")
+
+    if payload.get("case_id") != case_id:
+        raise RetentionAPIError("Approval case ID mismatch")
+
+    if not payload.get("approval_execution_id"):
+        raise RetentionAPIError("Missing approval execution ID")
+
+    if not payload.get("approval_expires_at"):
+        raise RetentionAPIError("Missing approval expiration")
+
+    try:
+        validate_form_url(payload.get("approval_url", ""))
+    except ValueError as exc:
+        raise RetentionAPIError("Invalid approval form URL") from exc
+
+    return payload
 
 
 def fetch_round_email_jobs() -> list[dict]:

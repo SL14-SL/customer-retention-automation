@@ -253,6 +253,43 @@ def list_round_cases(
         return [dict(row) for row in rows]
 
 
+def get_round_approval_link(
+    database: Path,
+    case_id: str,
+) -> dict | None:
+    """Return an active approval link for a pending discount case."""
+    initialize_round_case_database(database)
+
+    with _connect(database) as connection:
+        row = connection.execute(
+            """
+            SELECT
+                case_id,
+                approval_url,
+                approval_execution_id,
+                approval_expires_at
+            FROM retention_round_cases AS c
+            WHERE case_id = ?
+              AND action = 'offer_discount'
+              AND status = 'pending'
+              AND approval_url IS NOT NULL
+              AND approval_url != ''
+              AND approval_execution_id IS NOT NULL
+              AND approval_expires_at > datetime('now')
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM retention_revoked_approvals AS revoked
+                  WHERE revoked.case_id = c.case_id
+                    AND revoked.approval_execution_id =
+                        c.approval_execution_id
+              )
+            """,
+            (case_id,),
+        ).fetchone()
+
+        return dict(row) if row is not None else None
+
+
 class RoundCaseConflictError(Exception):
     """The requested case transition is not allowed."""
 

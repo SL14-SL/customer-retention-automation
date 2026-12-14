@@ -12,6 +12,7 @@ from customer_retention_automation.retention.round_cases import (
     build_case_id,
     create_round_case,
     decide_round_case,
+    get_round_approval_link,
     get_round_case,
     initialize_round_case_database,
     list_round_cases,
@@ -1337,3 +1338,160 @@ def test_concurrent_recovery_and_approval_have_one_winner(
     else:
         assert case["status"] == "approved"
         assert case["approval_execution_id"] == "execution-123"
+
+
+def test_get_active_round_approval_link(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    approval = get_round_approval_link(database, case_id)
+
+    assert approval is not None
+    assert approval["case_id"] == case_id
+    assert approval["approval_url"] == "http://localhost:5678/form/test"
+    assert approval["approval_execution_id"] == "execution-123"
+    assert approval["approval_expires_at"] is not None
+
+
+def test_unknown_case_has_no_approval_link(database):
+    approval = get_round_approval_link(
+        database,
+        "day-000:synthetic-9999",
+    )
+
+    assert approval is None
+
+
+def test_unregistered_case_has_no_approval_link(database):
+    case_id = create_discount_case(database)
+
+    assert get_round_approval_link(database, case_id) is None
+
+
+def test_expired_approval_link_is_not_returned(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    set_approval_expiration(
+        database,
+        case_id,
+        "2000-01-01 00:00:00",
+    )
+
+    assert get_round_approval_link(database, case_id) is None
+
+
+@pytest.mark.parametrize(
+    "decision",
+    ["approved", "rejected"],
+)
+def test_decided_case_has_no_approval_link(database, decision):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    decide_round_case(
+        database,
+        case_id,
+        decision,
+        "execution-123",
+    )
+
+    assert get_round_approval_link(database, case_id) is None
+
+
+@pytest.mark.parametrize(
+    ("round_id", "customer_id", "action"),
+    [
+        ("day-030", "synthetic-0121", "send_email"),
+        ("day-060", "synthetic-0121", "no_action"),
+    ],
+)
+def test_non_discount_case_has_no_approval_link(
+    database,
+    round_id,
+    customer_id,
+    action,
+):
+    create_round_case(
+        database,
+        round_id,
+        customer_id,
+        action,
+    )
+
+    case_id = build_case_id(round_id, customer_id)
+
+    assert get_round_approval_link(database, case_id) is None
+
+
+def test_approval_url_is_excluded_from_case_details(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    case = get_round_case(database, case_id)
+
+    assert case is not None
+    assert "approval_url" not in case
+    assert case["approval_execution_id"] == "execution-123"
+
+
+def test_approval_url_is_excluded_from_case_list(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    cases = list_round_cases(database)
+
+    assert len(cases) == 1
+    assert "approval_url" not in cases[0]
+    assert cases[0]["approval_execution_id"] == "execution-123"
+
+
+def test_recovered_approval_link_is_no_longer_available(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    assert get_round_approval_link(database, case_id) is not None
+
+    _, recovered = recover_round_approval(
+        database,
+        case_id,
+        "execution-123",
+        "execution_terminated",
+    )
+
+    assert recovered is True
+    assert get_round_approval_link(database, case_id) is None
+
+
+def test_recovered_case_returns_only_replacement_approval_link(database):
+    case_id = create_discount_case(database)
+    register_discount_approval(database, case_id)
+
+    original = get_round_approval_link(database, case_id)
+
+    assert original is not None
+
+    recover_round_approval(
+        database,
+        case_id,
+        "execution-123",
+        "execution_terminated",
+    )
+
+    assert register_round_approval_link(
+        database,
+        case_id,
+        "http://localhost:5679/form-waiting/456?signature=new",
+        "execution-new",
+        10.0,
+    )
+
+    replacement = get_round_approval_link(database, case_id)
+
+    assert replacement is not None
+    assert replacement["case_id"] == case_id
+    assert replacement["approval_execution_id"] == "execution-new"
+    assert replacement["approval_url"] == (
+        "http://localhost:5679/form-waiting/456?signature=new"
+    )
+    assert replacement["approval_url"] != original["approval_url"]
