@@ -896,7 +896,7 @@
         "content": "## 1. Configuration & Input\nConfigure the evaluation round and proposed discount. Validate settings and retrieve evaluated customers.",
         "height": 400,
         "width": 1440,
-        "color": 7
+        "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -912,7 +912,7 @@
         "content": "## 2. Discount Approval\nHuman approval, duplicate prevention, dispatch recovery and email simulation.",
         "height": 1080,
         "width": 1920,
-        "color": 7
+        "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -928,7 +928,7 @@
         "content": "## 3. Customer Outreach\nProcess contact emails without discount approval.",
         "height": 620,
         "width": 960,
-        "color": 7
+        "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -944,7 +944,7 @@
         "content": "## 4. No Action\nRecord evaluated customers requiring no intervention.",
         "height": 420,
         "width": 760,
-        "color": 7
+        "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
